@@ -1,106 +1,130 @@
-# Real-Time Betting Validation API (High Concurrency)
+# Real-Time Betting Validation API — Rust bet-acceptance engine with a Redis write-behind path
 
-API de alto rendimiento desarrollada en **Rust** con **Arquitectura Hexagonal** (Ports & Adapters), diseñada para la validación crítica de apuestas en eventos en vivo. El motor está optimizado para baja latencia y alta disponibilidad, capaz de procesar ráfagas masivas de transacciones concurrentes.
+An HTTP service that accepts live-event betting tickets, validates odds and balance
+atomically, and acknowledges the client before the write reaches PostgreSQL. Validation
+and balance debit run as a single Redis Lua script; persistence happens off the request
+path through a Redis Streams consumer group. Money is handled as integer cents
+throughout — the domain layer has no floating-point arithmetic.
 
-## 🚀 Enfoque Principal: Alta Concurrencia
+**Runbook:** [backend/README.md](backend/README.md) · **License:** source-available, see [LICENSE.md](LICENSE.md)
+[![CI](https://github.com/JoanixX/real_time_betting_validation_api/actions/workflows/ci.yml/badge.svg)](https://github.com/JoanixX/real_time_betting_validation_api/actions/workflows/ci.yml)
 
-Este proyecto no es solo una API CRUD; es un ejercicio de ingeniería de rendimiento que implementa:
+## Results
 
-- **Arquitectura Hexagonal**: Dominio puro desacoplado de la infraestructura mediante puertos (traits) y adaptadores.
-- **Asincronía Extrema**: Construido sobre `Actix-Web` y `Tokio` para maximizar el uso de CPU.
-- **Validación con Baja Latencia**: Procesamiento sub-10ms por ticket de apuesta.
-- **Eventual Consistency (Write-Behind Cache)**: Inserciones asíncronas hacia Postgres valiéndose de un background worker consumiendo Redis Streams.
-- **SRE & Seguridad**: Middlewares para Rate Limiting (Token Bucket) y telemetría avanzada expuesta para Prometheus (`/metrics`).
-- **Pooling Eficiente**: Conexiones a base de datos (Postgres via SQLx) y caché (Redis) optimizadas.
-- **Observabilidad**: Tracing estructurado para identificar cuellos de botella en milisegundos.
+The load and quality gates below are enforced, not advertised: each is a threshold that
+fails the run when breached. The k6 thresholds abort the test; the CI gates fail the
+build.
 
-## 🛠️ Stack Tecnológico
+| Gate | Threshold | Enforced by |
+|---|---|---|
+| p95 request latency under load | < 50 ms | `backend/k6/load_test.js` (`http_req_duration`) |
+| Request failure rate under load | < 1% | `backend/k6/load_test.js` (`http_req_failed`) |
+| Peak concurrent virtual users | 200 VUs (30s→50, 1m→200, 30s→0) | `backend/k6/load_test.js` stages |
+| Lint | `clippy -D warnings`, zero warnings | `.github/workflows/ci.yml` |
+| Format | `cargo fmt --check`, zero diff | `.github/workflows/ci.yml` |
+| End-to-end persistence | POST `/bets` observed in Postgres | `backend/tests/api_integration_test.rs` |
 
-- **Backend**: Rust 1.88+ (Actix-Web, SQLx, Redis-RS). Ver [`backend/README.md`](backend/README.md) para detalles de arquitectura.
-- **Caché**: Redis / Upstash (capa de validación rápida y concurrencia).
-- **Persistencia**: PostgreSQL (Neon/Docker).
-- **Infraestructura**: Docker Compose + GitHub Actions CI (strict clippy & rustfmt).
-- **Testing**: k6 (Load Testing) + Integration Tests con infraestructura real.
-- **Frontend UI**: Next.js 14 (App Router) y Zustand O(1).
-    - **Fintech Precision**: Lógica monetaria en centavos enteros (zero floats).
-    - **High Frequency UI**: Feedback visual instantáneo (Flash) con _Zero React Renders_.
-    - **Sección de Historial**: Gestión de activos y resueltos con TanStack Query y composición de datos.
-    - Ver [`frontend/README.md`](frontend/README.md).
+Evaluation protocol: the load profile drives `POST /bets` against a locally running
+stack (Postgres + Redis via Docker Compose); latency is measured client-side by k6, so
+it includes network and serialization. The integration test is not mocked — it starts
+real Postgres 15 and Redis 7 containers with `testcontainers`, boots the application on
+an OS-assigned port, posts a bet, and polls Postgres until the background worker has
+committed the row.
 
-## 📂 Estructura del Monorepo
-
-```
-real_time_betting_validation_api/
-├── backend/                  ← API en Rust (Actix-Web, Arquitectura Hexagonal)
-├── frontend/                 ← Next.js 14 (App Router, Zustand, TanStack Query)
-├── infrastructure/           ← Docker Compose para servicios locales
-├── scripts/                  ← Scripts de utilidad (setup de BD, etc.)
-└── README.md                 ← Este archivo
-```
-
-## 📊 Simulación & Pruebas de Estrés
-
-### 1. Levantar Infraestructura
+Reproduce:
 
 ```bash
-cd infrastructure
-docker-compose up -d
+cd backend && cargo test --test api_integration_test   # E2E persistence gate
+cd backend/k6 && k6 run load_test.js                   # latency + failure-rate gates
 ```
 
-### 2. Ejecutar el Motor (Backend)
+No baseline column is published because no second implementation was measured against
+this one. Latency figures from a personal machine are not included — the repository
+publishes the thresholds the code must clear, and the command that checks them.
+
+## How it works
+
+- **Odds check, balance check, debit, and enqueue are one Redis Lua script**
+  (`backend/src/infrastructure/redis_repo.rs`), not a read-then-write sequence. A
+  `GET`/`DECRBY` pair across a network round trip is a race under concurrent bets on the
+  same balance; `WATCH`/retry loops degrade exactly when contention is highest. The
+  script returns `-2` on an odds mismatch and `-1` on insufficient funds, so rejection
+  reasons stay typed rather than inferred.
+- **The client is acknowledged from Redis, not from Postgres.** `place_bet` returns once
+  the ticket is on the `bets_stream`; `workers/bet_persister.rs` consumes it with
+  `XREADGROUP` and inserts into Postgres. This removes the database from the p95 path,
+  and it is the reason the system is eventually consistent by design rather than by
+  accident.
+- **At-least-once delivery is handled explicitly.** The persister replays its pending
+  entries list (`XREAD` from `0-0`) on startup before reading new messages, and only
+  `XACK`s after the Postgres commit. A worker killed mid-batch re-processes rather than
+  drops.
+- **Balances are reconciled on a schedule instead of trusted indefinitely.**
+  `workers/reconciliation_job.rs` walks Postgres with keyset pagination in batches of
+  1000 and compares against Redis using pipelined `MGET`, because offset pagination
+  degrades on large tables and per-key round trips make the job O(n) in latency.
+- **Money is `i64` cents** (`backend/src/domain/money.rs`). `f64` appears only at the DTO
+  boundary for presentation. Rounding a stake in the domain is a correctness bug, not a
+  display issue.
+- **Hexagonal layering is enforced by the dependency direction**, with all wiring in
+  `lib.rs` as the single composition root: `domain/` declares ports as traits and imports
+  no infrastructure crate, so the use cases are testable against in-memory doubles.
+
+## Quick start
 
 ```bash
-cd backend
-sqlx migrate run
-cargo run --release
+cd infrastructure && docker-compose up -d   # Postgres + Redis
+cd ../backend && sqlx migrate run && cargo run --release
 ```
 
-### 3. Simulador UI (Frontend)
+The API listens on `http://localhost:8000`. `/health_check` and `/ws/{user_id}` are
+unmetered; `/bets`, `/register` and `/login` sit behind the rate limiter. Prometheus
+metrics are exposed at `/metrics`, including `betting_api_bets_placed_total`,
+`betting_api_bets_rejected_total`, and `betting_api_active_ws_connections`.
 
-El dashboard interactivo provee un cliente de Real-Time Betting alimentado del Motor (Snapshot REST + Delta Websocket), probando el feedback High Frequency.
+Frontend (Next.js 14 dashboard, REST snapshot + WebSocket deltas):
 
 ```bash
-cd frontend
-npm install
-npm run dev
+cd frontend && npm install && npm run dev
 ```
 
-### 🚀 4. Load Testing con k6
+Architecture, layer rules, and the full bet flow: [backend/README.md](backend/README.md).
+Frontend notes: [frontend/README.md](frontend/README.md).
 
-Para validar que el sistema soporta miles de peticiones por segundo:
+## Data & provenance
 
-```bash
-# Requiere k6 instalado localmente
-cd backend/k6
-k6 run load_test.js
-```
+No real betting data ships with this repository. Odds, balances and match identifiers are
+generated by the load scripts and the frontend simulator; the Lua script self-initializes
+an unset match's odds and a 1,000,000.00-unit balance so load tests can run without a
+seeded fixture. Schema is defined by the SQL migrations in `backend/migrations/`
+(`users`, `bets`, `subscriptions`, `processed_match_results`), applied automatically at
+startup.
 
-## ⚙️ Variables de Entorno
+## Limitations
 
-Cada servicio tiene su propio `.env.example` con la plantilla de variables necesarias:
-
-- **Backend**: `backend/.env.example`
-- **Frontend**: `frontend/.env.example`
-
-Copiar como `.env` (local) o `.env.production` (producción) y rellenar con los valores reales.
-
----
+- **Acknowledged is not persisted.** A client receives `200` once the ticket is on the
+  Redis stream. If Redis loses the stream before the persister drains it, the bet is
+  acknowledged but absent from Postgres. The reconciliation job detects balance drift; it
+  does not resurrect lost tickets.
+- **The rate limiter is per-process, not distributed.** `actix-governor` keeps its token
+  buckets in the instance's memory, so the effective limit under N replicas is N times the
+  configured 5000 req/s per IP. The API is otherwise stateless and replicable.
+- **The persister and settlement workers run one named consumer each**
+  (`persister_1`, `settlement_worker_1`). Two instances of the binary share a consumer
+  group but reuse the same consumer name, so pending-entry ownership across replicas is
+  not yet handled.
+- **The published performance numbers are thresholds, not a benchmark report.** There is
+  no committed k6 output, no hardware description, and no baseline implementation to
+  compare against. Treat the table above as the contract CI enforces, and run the
+  commands yourself for figures on your own hardware.
+- **Odds validation is exact-match against the cached value.** A ticket priced against
+  odds that moved between render and submit is rejected rather than re-quoted; there is
+  no tolerance band or acceptance-of-better-odds path.
 
 ## License
 
-This project is source-available under a custom proprietary license.
-You may review the code, test it privately, make private evaluation-only modifications, and submit pull requests.
-You may **not**, without prior written permission:
+Source-available under a custom proprietary license — private review, testing and
+evaluation-only modification are permitted; redistribution, hosting, SaaS, and production
+or commercial use are not. See [LICENSE.md](LICENSE.md).
 
-- sell or redistribute copies of the software;
-- publish forks, binaries, or container images;
-- offer it as SaaS, hosting, or an API service;
-- use it in production or in commercial business operations;
-- integrate it into another backend, platform, or product;
-- provide paid setup, customization, support, or consulting services for third parties using this software.
-
-Companies may evaluate the software privately and temporarily before entering a paid agreement, but that evaluation must remain non-production, non-commercial, and non-redistributive.
-
-Contact: alvaradocjosorio@gmail.com / +51 933984317
-
-**Desarrollado por Joaquin Alvarado | 2026**
+Contact: alvaradocjosorio@gmail.com

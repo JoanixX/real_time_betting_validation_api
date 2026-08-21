@@ -27,6 +27,9 @@ jobs:
         with:
           toolchain: 1.88.0
           components: rustfmt, clippy
+          # el crate vive en backend/, no en la raiz del repo. sin esto la cache
+          # corre `cargo metadata` desde la raiz y falla por no hallar Cargo.toml.
+          cache-workspaces: backend
 
       - name: verificar formateo (cargo fmt)
         run: cargo fmt --all -- --check

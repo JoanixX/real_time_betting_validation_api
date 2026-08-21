@@ -93,7 +93,10 @@ pub fn spawn_settlement_worker(redis_pool: Pool, db_pool: PgPool) {
                 Err(e) => {
                     error!("Error leyendo stream (PEL) en settlement: {}", e);
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    if e.is_io_error() || e.is_connection_dropped() || e.to_string().contains("10054") {
+                    if e.is_io_error()
+                        || e.is_connection_dropped()
+                        || e.to_string().contains("10054")
+                    {
                         if let Ok(new_conn) = redis_pool.get().await {
                             info!("Reconectado a Redis tras error en PEL.");
                             redis_conn = new_conn;
@@ -133,7 +136,10 @@ pub fn spawn_settlement_worker(redis_pool: Pool, db_pool: PgPool) {
                 Err(e) => {
                     error!("Settlement Error leyendo stream (Nuevos mensajes): {}", e);
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    if e.is_io_error() || e.is_connection_dropped() || e.to_string().contains("10054") {
+                    if e.is_io_error()
+                        || e.is_connection_dropped()
+                        || e.to_string().contains("10054")
+                    {
                         if let Ok(new_conn) = redis_pool.get().await {
                             info!("Reconectado a Redis tras error al leer nuevos mensajes.");
                             redis_conn = new_conn;
