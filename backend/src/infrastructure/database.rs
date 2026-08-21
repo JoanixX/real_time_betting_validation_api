@@ -25,7 +25,7 @@ pub async fn build_connection_pool(
 
     // migraciones automáticas silenciosas al iniciar
     if let Err(e) = sqlx::migrate!("./migrations").run(&pool).await {
-         tracing::error!("Aviso: No se pudieron correr migraciones al inicio (probablemente Neon esté congelado): {:?}", e);
+        tracing::error!("Aviso: No se pudieron correr migraciones al inicio (probablemente Neon esté congelado): {:?}", e);
     }
 
     Ok(pool)

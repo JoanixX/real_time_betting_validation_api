@@ -6,7 +6,7 @@ use high_concurrency_api::Application;
 async fn main() -> anyhow::Result<()> {
     let file_appender = tracing_appender::rolling::never(".", "test_logs.txt");
     let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
-    
+
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     let subscriber = get_subscriber(
         "high_concurrency_api".into(),
