@@ -31,10 +31,10 @@ Thumbs.db
 # Node
 **/node_modules/
 
-# instrucciones privadas del asistente de IA
+# private working notes
 Instrucciones.md
 
-# script generador de secretos (contiene lógica sensible)
+# secret generator script (contains sensitive logic)
 scripts/generate_secrets.py
 
 # manejador de errores

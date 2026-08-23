@@ -1,7 +1,7 @@
+use betting_validation_api::config::get_configuration;
+use betting_validation_api::telemetry::{get_subscriber, init_subscriber};
+use betting_validation_api::Application;
 use deadpool_redis::redis::AsyncCommands;
-use high_concurrency_api::config::get_configuration;
-use high_concurrency_api::telemetry::{get_subscriber, init_subscriber};
-use high_concurrency_api::Application;
 use once_cell::sync::Lazy;
 use secrecy::ExposeSecret;
 use sqlx::PgPool;

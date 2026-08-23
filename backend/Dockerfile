@@ -1,13 +1,13 @@
 # Etapa 1: Planner
 # genera el recipe.json con el manifiesto de dependencias
-FROM lukemathwalker/cargo-chef:latest-rust-1.84.0-bookworm AS planner
+FROM lukemathwalker/cargo-chef:latest-rust-1.88.0-bookworm AS planner
 WORKDIR /app
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
 # Etapa 2: Builder
 # compila dependencias cacheadas y luego el codigo fuente
-FROM lukemathwalker/cargo-chef:latest-rust-1.84.0-bookworm AS builder
+FROM lukemathwalker/cargo-chef:latest-rust-1.88.0-bookworm AS builder
 WORKDIR /app
 
 # compilamos solo las dependencias (capa cacheada si no cambian)
@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN groupadd --system appgroup && useradd --system --gid appgroup appuser
 
 # copiamos el binario y la configuracion
-COPY --from=builder /app/target/release/high_concurrency_api high_concurrency_api
+COPY --from=builder /app/target/release/betting_validation_api betting_validation_api
 COPY configuration configuration
 COPY migrations migrations
 
@@ -45,4 +45,4 @@ EXPOSE 8000
 
 ENV APP_ENVIRONMENT=production
 
-CMD ["./high_concurrency_api"]
+CMD ["./betting_validation_api"]

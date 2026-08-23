@@ -1,5 +1,5 @@
 [package]
-name = "high_concurrency_api"
+name = "betting_validation_api"
 version = "0.1.0"
 edition = "2021"
 
@@ -7,7 +7,7 @@ edition = "2021"
 path = "src/lib.rs"
 
 [[bin]]
-name = "high_concurrency_api"
+name = "betting_validation_api"
 path = "src/main.rs"
 
 [dependencies]
@@ -57,7 +57,7 @@ anyhow = "1.0"
 async-trait = "0.1"
 validator = { version = "0.16", features = ["derive"] }
 
-# métricas prometheus (opcional, útil para alta concurrencia)
+# prometheus metrics exposed at /metrics
 actix-web-prom = "0.6"
 argon2 = { version = "0.5", features = ["std"] }
 deadpool-redis = "0.14"

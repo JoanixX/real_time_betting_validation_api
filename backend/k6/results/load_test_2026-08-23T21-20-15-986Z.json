@@ -1,0 +1,266 @@
+{
+  "root_group": {
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [],
+    "checks": [
+        {
+          "id": "cf29bf26b866dc0b171965f986f3ce5c",
+          "passes": 551349,
+          "fails": 151602,
+          "name": "bet accepted (201)",
+          "path": "::bet accepted (201)"
+        }
+      ],
+    "name": "",
+    "path": ""
+  },
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "max",
+      "p(50)",
+      "p(90)",
+      "p(95)",
+      "p(99)"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": false
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 120666.998369
+  },
+  "metrics": {
+    "http_req_receiving": {
+      "contains": "time",
+      "values": {
+        "p(50)": 0.020295,
+        "p(90)": 0.049755,
+        "p(95)": 0.0913305,
+        "p(99)": 0.7965538000000064,
+        "avg": 0.08073027133551557,
+        "min": 0.008381,
+        "med": 0.020295,
+        "max": 47.852011
+      },
+      "type": "trend"
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "rate": 2510545.220273142,
+        "count": 302939956
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 100,
+        "min": 100,
+        "max": 100
+      }
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0.21565896743962412,
+        "passes": 151602,
+        "fails": 551369
+      },
+      "thresholds": {
+        "rate<0.01": {
+          "ok": false
+        }
+      }
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 702951,
+        "rate": 5825.544759556991
+      }
+    },
+    "checks": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "fails": 151602,
+        "rate": 0.7843348967424472,
+        "passes": 551349
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(99)": 29.88267959999998,
+        "avg": 9.047271365164095,
+        "min": 0.433676,
+        "med": 7.523502,
+        "max": 75.999523,
+        "p(50)": 7.523502,
+        "p(90)": 17.521993000000002,
+        "p(95)": 21.097433
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 194019256,
+        "rate": 1607889.966788505
+      }
+    },
+    "vus": {
+      "contains": "default",
+      "values": {
+        "value": 3,
+        "min": 1,
+        "max": 100
+      },
+      "type": "gauge"
+    },
+    "http_reqs": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 702971,
+        "rate": 5825.710504957726
+      }
+    },
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(99)": 0.17978340000000084,
+        "avg": 0.026725525826811897,
+        "min": 0.004212,
+        "med": 0.007764,
+        "max": 54.851809,
+        "p(50)": 0.007764,
+        "p(90)": 0.014174,
+        "p(95)": 0.025714
+      }
+    },
+    "http_req_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(95)": 0,
+        "p(99)": 0,
+        "avg": 0.00018497314398460246,
+        "min": 0,
+        "med": 0,
+        "max": 29.112066,
+        "p(50)": 0,
+        "p(90)": 0
+      }
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(50)": 5.974709,
+        "p(90)": 16.191973,
+        "p(95)": 19.81319,
+        "p(99)": 28.120897300000056,
+        "avg": 7.686810389141459,
+        "min": 0.125722,
+        "med": 5.974709,
+        "max": 65.609504
+      }
+    },
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "max": 29.169484,
+        "p(50)": 0.002044,
+        "p(90)": 0.003632,
+        "p(95)": 0.004445,
+        "p(99)": 0.010191300000000047,
+        "avg": 0.004873853578597132,
+        "min": 0.001148,
+        "med": 0.002044
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 7.963263111453147,
+        "min": 0.203031,
+        "med": 6.187026,
+        "max": 76.263793,
+        "p(50)": 6.187026,
+        "p(90)": 16.568485,
+        "p(95)": 20.282660999999997,
+        "p(99)": 29.1413495
+      }
+    },
+    "http_req_duration": {
+      "thresholds": {
+        "p(95)<50": {
+          "ok": true
+        }
+      },
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "min": 0.143137,
+        "med": 6.041276,
+        "max": 75.999523,
+        "p(50)": 6.041276,
+        "p(90)": 16.323294,
+        "p(95)": 19.978738,
+        "p(99)": 28.60496140000007,
+        "avg": 7.794266186303947
+      }
+    },
+    "http_req_tls_handshaking": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 0,
+        "max": 0,
+        "p(50)": 0,
+        "p(90)": 0,
+        "p(95)": 0,
+        "p(99)": 0,
+        "avg": 0,
+        "min": 0
+      }
+    }
+  },
+  "setup_data": {
+    "users": [
+      "97c977cf-3bc6-4a80-8655-aa4ba60cda2b",
+      "c06517ac-423d-4ee7-8bec-cae46fbafbb1",
+      "2cccf419-3b54-49e3-902a-728fe21a1024",
+      "2c3c1e98-8b10-4aad-aa60-a0b809fb0cfb",
+      "569bc7a7-dc66-4cdb-9e09-f92597627855",
+      "9b017586-6896-4817-9fb5-c94a6b5cbfb1",
+      "a29737b4-5501-47c2-9b66-b83ce9034a81",
+      "9639c97c-5d2b-4f97-b643-79e82f6b96e4",
+      "b5c8dd6b-2d79-4d3b-b008-a74066c6da88",
+      "d30e0f24-2295-4cd5-9384-9e857795e57f",
+      "58ae551f-60bb-4835-b227-63d190d552ee",
+      "68370050-c840-4d74-a761-703c7a3cf824",
+      "885207b9-9867-4c9e-9f0a-c578f2994c8b",
+      "42c9d64b-e528-4870-9b86-3638118f4ec9",
+      "1e3dc883-8846-4226-8b43-ba89c1a459f6",
+      "cee70508-3139-4fa7-b848-a51ae2fc6a62",
+      "31eed752-8c56-42b4-adf9-cb88f86ee758",
+      "eb7d2c3f-ead0-454f-81cb-77213fd2fec5",
+      "8022b098-55ee-4c6a-8d39-2904795d697d",
+      "09c89698-81d2-4f0b-8258-9ca32e3fe133"
+    ]
+  }
+}

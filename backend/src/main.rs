@@ -1,6 +1,6 @@
-use high_concurrency_api::config::get_configuration;
-use high_concurrency_api::telemetry::{get_subscriber, init_subscriber};
-use high_concurrency_api::Application;
+use betting_validation_api::config::get_configuration;
+use betting_validation_api::telemetry::{get_subscriber, init_subscriber};
+use betting_validation_api::Application;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -9,7 +9,7 @@ async fn main() -> anyhow::Result<()> {
 
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     let subscriber = get_subscriber(
-        "high_concurrency_api".into(),
+        "betting_validation_api".into(),
         "info".into(),
         std::io::stdout.and(non_blocking),
     );
