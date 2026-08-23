@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN groupadd --system appgroup && useradd --system --gid appgroup appuser
 
 # copiamos el binario y la configuracion
-COPY --from=builder /app/target/release/high_concurrency_api high_concurrency_api
+COPY --from=builder /app/target/release/betting_validation_api betting_validation_api
 COPY configuration configuration
 COPY migrations migrations
 
@@ -45,4 +45,4 @@ EXPOSE 8000
 
 ENV APP_ENVIRONMENT=production
 
-CMD ["./high_concurrency_api"]
+CMD ["./betting_validation_api"]
