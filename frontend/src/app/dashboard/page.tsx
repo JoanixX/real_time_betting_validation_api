@@ -25,7 +25,7 @@ export default function DashboardPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Dashboard en Vivo</h1>
           <p className="text-sm text-muted-foreground">
-            Cuotas en tiempo real desde el backend de alta concurrencia en Rust
+            Cuotas en tiempo real desde el backend en Rust
           </p>
         </div>
         <div className="flex items-center gap-3">

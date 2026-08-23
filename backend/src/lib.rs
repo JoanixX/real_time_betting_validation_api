@@ -63,7 +63,8 @@ impl Application {
 
         let cache = RedisCacheAdapter::build(&configuration.redis);
 
-        // pool de redis dedicado para alta concurrencia
+        // dedicated redis pool, sized independently of the postgres pool
+        // because every request touches redis and only the worker touches postgres
         let mut redis_pool_config =
             deadpool_redis::Config::from_url(configuration.redis.connection_string());
         redis_pool_config.pool = Some(deadpool_redis::PoolConfig::new(200));

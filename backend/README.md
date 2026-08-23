@@ -1,241 +1,290 @@
-# Backend — API de Alta Concurrencia (Rust)
+# Backend — bet validation engine (Rust)
 
-API de alto rendimiento para la validación de apuestas en eventos en vivo, construida con **Rust** y **Arquitectura Hexagonal** (Ports & Adapters). Optimizada para baja latencia y alta disponibilidad bajo ráfagas masivas de concurrencia.
+HTTP service for validating live-event betting tickets, built with Rust and a
+hexagonal architecture (ports and adapters). This document is the runbook and the
+layer reference; the repository overview is in the
+[root README](../README.md), and the measurement procedure is in
+[benchmarks/HOWTO.md](../benchmarks/HOWTO.md).
 
-## 🛠️ Stack
+## Stack
 
-| tecnología        | propósito                                    |
-| :---------------- | :------------------------------------------- |
-| Rust 1.88+       | lenguaje principal (Edition 2024 ready)      |
-| Actix-Web 4.13    | framework web asíncrono                      |
-| Tokio 1.x         | runtime asíncrono (multi-thread)             |
-| SQLx 0.7          | acceso a PostgreSQL (compile-time checked)   |
-| PostgreSQL (Neon) | persistencia principal (serverless en prod)  |
-| Redis / Upstash   | caché de validación rápida                   |
-| Argon2            | hashing de contraseñas                       |
-| Tracing + Bunyan  | observabilidad y logging estructurado (JSON) |
-| Actix-Web-Prom    | métricas Prometheus `/metrics`               |
-| Actix-Governor    | rate limiting estricto por IP                |
-| Redis Streams     | event sourcing / Write-Behind Cache          |
-| Docker            | contenedorización                            |
-| k6                | testing de carga                             |
+Versions are the ones resolved in `Cargo.lock`.
 
-## 🏛️ Arquitectura Hexagonal (Ports & Adapters)
+| Technology | Version | Purpose |
+| :--- | :--- | :--- |
+| Rust | 1.88.0 pinned in CI, edition 2021 | language |
+| Actix-Web | 4.13 | HTTP framework |
+| Tokio | 1.49 | async runtime (multi-thread) |
+| SQLx | 0.7 | PostgreSQL access (runtime-checked queries) |
+| PostgreSQL | 15 | system of record, written asynchronously |
+| Redis | 7 | validation state, Streams, pub/sub |
+| deadpool-redis | 0.14 | Redis connection pool |
+| Argon2 | 0.5 | password hashing |
+| Tracing + Bunyan | 0.1 / 0.3 | structured JSON logging |
+| actix-web-prom | 0.6 | Prometheus metrics at `/metrics` |
+| actix-governor | 0.10 | per-IP rate limiting |
+| Docker | — | containerization |
+| k6 | — | load testing |
 
-el backend sigue una arquitectura hexagonal estricta. el dominio puro está desacoplado de la infraestructura mediante traits (puertos) y sus implementaciones concretas (adaptadores).
+## Hexagonal architecture (ports and adapters)
 
-### capas
+The domain is decoupled from infrastructure through traits (ports) and their
+concrete implementations (adapters).
 
-| capa           | directorio            | responsabilidad                            | puede depender de                       |
-| :------------- | :-------------------- | :----------------------------------------- | :-------------------------------------- |
-| domain         | `src/domain/`         | entidades, errores tipados, ports (traits) | solo crates puros (serde, uuid, chrono) |
-| application    | `src/application/`    | casos de uso (orquestan lógica via ports)  | solo `domain/`                          |
-| infrastructure | `src/infrastructure/` | adaptadores secundarios (driven)           | `domain/` + crates de infra             |
-| handlers       | `src/handlers/`       | adaptadores primarios (driving, HTTP)      | `application/`                          |
-| errors         | `src/errors/`         | mapeo DomainError → HTTP response          | `domain/` + `actix-web`                 |
+### Layers
 
-### regla de dependencia
+| Layer | Directory | Responsibility | May depend on |
+| :--- | :--- | :--- | :--- |
+| domain | `src/domain/` | entities, typed errors, ports (traits) | pure crates only (serde, uuid, chrono) |
+| application | `src/application/` | use cases, orchestrating through ports | `domain/` only |
+| infrastructure | `src/infrastructure/` | secondary (driven) adapters | `domain/` + infrastructure crates |
+| handlers | `src/handlers/` | primary (driving) adapters, HTTP | `application/` |
+| errors | `src/errors/` | `DomainError` to HTTP response mapping | `domain/` + `actix-web` |
 
-las dependencias apuntan siempre hacia adentro:
+### Dependency rule
+
+Dependencies always point inward:
 
 ```
 handlers → application → domain ← infrastructure
 ```
 
-- `domain/` nunca importa `infrastructure/`
-- `handlers/` nunca acceden directamente a la base de datos
-- toda la inyección de dependencias se resuelve en `lib.rs` (composition root)
+- `domain/` never imports `infrastructure/`
+- `handlers/` never reach the database directly
+- all dependency injection is resolved in `lib.rs` (composition root)
 
-### diagrama
+### Diagram
 
 ```
          ┌──────────────────────────────────┐
-         │        ADAPTADORES PRIMARIOS     │
-         │    (HTTP Handlers / Tests)        │
-         │  handlers/betting.rs, auth.rs     │
+         │       PRIMARY ADAPTERS           │
+         │    (HTTP handlers / tests)       │
+         │  handlers/betting.rs, auth.rs    │
          └──────────┬───────────────────────┘
-                    │ llama a
+                    │ calls
          ┌──────────▼───────────────────────┐
-         │       CASOS DE USO              │
-         │    (application/)               │
-         │  PlaceBetUseCase                │
-         │  RegisterUserUseCase            │
-         │  LoginUserUseCase               │
+         │          USE CASES               │
+         │        (application/)            │
+         │  PlaceBetUseCase                 │
+         │  RegisterUserUseCase             │
+         │  LoginUserUseCase                │
          └──────────┬───────────────────────┘
-                    │ depende de (via traits)
+                    │ depends on (via traits)
          ┌──────────▼───────────────────────┐
-         │       DOMINIO (CORE)            │
-         │    (domain/)                    │
-         │  BetTicket, User, BetStatus     │
-         │  DomainError                    │
-         │  Ports: BetRepository,          │
-         │         UserRepository,         │
-         │         CachePort,              │
-         │         PasswordHasher          │
+         │         DOMAIN (CORE)            │
+         │           (domain/)              │
+         │  Bet, User, BetStatus, Money     │
+         │  DomainError                     │
+         │  Ports: BetRepository,           │
+         │         UserRepository,          │
+         │         BettingStateRepository,  │
+         │         CachePort,               │
+         │         PasswordHasher           │
          └──────────┬───────────────────────┘
-                    │ implementado por
+                    │ implemented by
          ┌──────────▼───────────────────────┐
-         │     ADAPTADORES SECUNDARIOS     │
-         │    (infrastructure/)            │
-         │  PostgresBetRepository          │
-         │  PostgresUserRepository         │
-         │  RedisCacheAdapter / Upstash    │
-         │  RedisBettingStateRepository    │
-         │  Argon2Hasher                   │
-         └─────────────────────────────────┘
+         │       SECONDARY ADAPTERS         │
+         │        (infrastructure/)         │
+         │  PostgresBetRepository           │
+         │  PostgresUserRepository          │
+         │  RedisCacheAdapter               │
+         │  RedisBettingStateRepository     │
+         │  Argon2Hasher                    │
+         └──────────────────────────────────┘
 ```
 
-### inyección de dependencias (composition root)
+### Composition root
 
-la composición se realiza en `lib.rs`:
+Wiring happens in `lib.rs`:
 
-- los adaptadores secundarios se instancian con `Arc<dyn Port>`
-- los casos de uso reciben los puertos por constructor injection
-- Actix-Web distribuye los casos de uso entre threads via `web::Data`
+- secondary adapters are instantiated behind `Arc<dyn Port>`
+- use cases receive their ports through constructor injection
+- Actix-Web shares the use cases across worker threads via `web::Data`
 
-## 📂 Estructura
+## Layout
 
 ```
 backend/
 ├── src/
-│   ├── domain/                 ← core: cero deps de framework
-│   │   ├── models.rs           (entidades: BetTicket, User, BetStatus, Money)
-│   │   ├── errors.rs           (errores de dominio tipados con thiserror)
-│   │   ├── money.rs            (lógica de moneda en centavos enteros)
-│   │   └── ports.rs            (traits: BetRepository, UserRepository, CachePort, PasswordHasher)
-│   ├── application/            ← casos de uso: orquestan lógica via ports
-│   │   ├── place_bet.rs        (validar + persistir apuesta)
-│   │   ├── register_user.rs    (hashear + persistir usuario)
-│   │   └── login_user.rs       (verificar credenciales)
-│   │   └── mod.rs              (re-exports limpios de casos de uso)
-│   ├── infrastructure/         ← adaptadores secundarios (driven)
-│   │   ├── persistence/        (Postgres: PostgresBetRepository, PostgresUserRepository)
-│   │   ├── cache/              (Redis/Upstash: RedisCacheAdapter)
-│   │   ├── security/           (Argon2Hasher)
-│   │   ├── workers/            (background workers: bet_persister, settlement, reconciliation)
-│   │   ├── redis_pubsub.rs     (broadcast de eventos)
-│   │   ├── redis_repo.rs       (repositorio de estado distribuido con Lua Scripts)
-│   │   └── database.rs         (pool de conexiones optimizado)
-│   ├── handlers/               ← adaptadores primarios (driving)
-│   │   ├── dto.rs              (request/response DTOs HTTP con validación Serde)
-│   │   ├── betting.rs          (HTTP → PlaceBetUseCase → HTTP)
-│   │   ├── auth.rs             (HTTP → RegisterUser/LoginUser → HTTP)
-│   │   ├── ws/                 (Websocket manager con instrumentación real-time)
-│   │   └── health_check.rs     (endpoint de salud)
-│   ├── errors/                 ← mapeo DomainError → HttpResponse (Centralized Handling)
-│   ├── config/                 ← configuración multi-entorno (YAML + env vars strongly typed)
-│   ├── middlewares/            ← middlewares personalizados (Rate Limiter Token Bucket)
-│   ├── routes/                 ← definición de rutas globales y re-exports
-│   ├── telemetry/              ← tracing y métricas Prometheus configuradas (Zero-Cardinality)
-│   ├── lib.rs                  ← composition root (DI y setup de workers asíncronos)
-│   └── main.rs                 ← punto de entrada
+│   ├── domain/                 core, no framework dependencies
+│   │   ├── models.rs           entities: Bet, User, BetStatus, Odds
+│   │   ├── errors.rs           typed domain errors (thiserror)
+│   │   ├── money.rs            integer-cent money type
+│   │   ├── betting.rs          BetValidationPolicy trait (not yet wired in)
+│   │   └── ports.rs            traits: BetRepository, UserRepository,
+│   │                           BettingStateRepository, CachePort, PasswordHasher
+│   ├── application/            use cases, orchestrating through ports
+│   │   ├── place_bet.rs        atomic validation, then enqueue
+│   │   ├── register_user.rs    hash, then persist user
+│   │   ├── login_user.rs       verify credentials
+│   │   └── mod.rs              use case re-exports
+│   ├── infrastructure/         secondary (driven) adapters
+│   │   ├── persistence/        PostgresBetRepository, PostgresUserRepository
+│   │   ├── cache/              RedisCacheAdapter
+│   │   ├── security/           Argon2Hasher
+│   │   ├── workers/            bet_persister, settlement, reconciliation
+│   │   ├── redis_pubsub.rs     event broadcast to WebSocket sessions
+│   │   ├── redis_repo.rs       distributed state via a Lua script
+│   │   └── database.rs         Postgres pool and startup migrations
+│   ├── handlers/               primary (driving) adapters
+│   │   ├── dto.rs              HTTP request/response DTOs
+│   │   ├── betting.rs          HTTP → PlaceBetUseCase → HTTP
+│   │   ├── auth.rs             HTTP → RegisterUser/LoginUser → HTTP
+│   │   ├── ws/                 WebSocket connection manager and sessions
+│   │   └── health_check.rs     liveness endpoint
+│   ├── errors/                 DomainError → HttpResponse mapping
+│   ├── config/                 multi-environment config (YAML + env vars)
+│   ├── middlewares/            per-IP rate limiter key extractor
+│   ├── routes/                 route registration
+│   ├── telemetry/              tracing subscriber and Prometheus metrics
+│   ├── lib.rs                  composition root, worker spawning
+│   └── main.rs                 entry point
 ├── configuration/
-│   ├── base.yaml               (config local por defecto)
-│   └── production.yaml         (overrides para producción)
-├── migrations/                 ← migraciones SQL (SQLx compile-time checked)
-├── k6/                         ← scripts de load testing (stress / soak)
-├── tests/                      ← tests de integración (Blackbox con Infra Real)
-├── .github/workflows/ci.yml    ← Pipeline CI (fmt, clippy, test) - Pinneado a Rust 1.88.0
+│   ├── base.yaml               local defaults
+│   └── production.yaml         production overrides
+├── migrations/                 SQL migrations, applied at startup
+├── k6/                         load and smoke scripts
+├── tests/                      black-box integration tests against real infra
 ├── Cargo.toml
 └── Dockerfile
 ```
 
-## 🔄 Flujo de una Apuesta (Write-Behind Cache)
+The CI workflow lives at the repository root, in `.github/workflows/ci.yml`.
 
-Para garantizar latencia submilisegundo y prevenir bloqueos en la base de datos bajo alta carga, el sistema utiliza **Eventual Consistency** mediante un patrón Write-Behind Cache con Redis Streams:
+## Bet flow (write-behind cache)
+
+The database is kept off the request path. The client is acknowledged once the
+ticket is durable in Redis, and a background consumer moves it to Postgres, which
+makes the system eventually consistent by design:
 
 ```
-[Cliente] HTTP POST /bets
-  → middlewares/rate_limit.rs (valida 5 req/s por IP)
-  → handlers/betting.rs (parsea DTO, traduce a BetTicket)
-    → application/place_bet.rs (valida límite y balance vs Caché/DB)
-      → domain/ports::BetRepository.save() (trait)
-        → infrastructure/redis_repo.rs (Publica a Redis Stream `bets_stream`)
+[Client] HTTP POST /bets
+  → middlewares/rate_limit.rs (per-IP token bucket, 5000 req/s, burst 5000)
+  → handlers/betting.rs (parse DTO, translate into a Bet)
+    → application/place_bet.rs
+      → domain/ports::BettingStateRepository.place_bet_atomically() (trait)
+        → infrastructure/redis_repo.rs
+           one Lua script: check odds, check balance, DECRBY, XADD bets_stream
     ← PlaceBetResult
-  ← [Respuesta Inmediata] HttpResponse::Ok(PlaceBetResponse)
+  ← HttpResponse::Created(PlaceBetResponse)
 
-[Background Worker (tokio::spawn)]
-  → infrastructure/workers/bet_persister.rs (XREADGROUP desde Redis)
-  → Procesa el JSON y ejecuta `INSERT` en PostgreSQL (sqlx)
-  → Envia `XACK` a Redis al hacer commit.
+[Background worker (tokio::spawn)]
+  → infrastructure/workers/bet_persister.rs
+  → replays the pending entries list, then XREADGROUP for new messages
+  → INSERT into PostgreSQL (sqlx)
+  → XACK only after the insert returns
 ```
 
-## 🚀 Ejecución Local
+The four Lua steps are one round trip and one atomic unit. Splitting them into a
+`GET` followed by a `DECRBY` would leave a window in which two concurrent bets on
+the same balance both observe sufficient funds.
+
+## Running locally
 
 ```bash
-# 1. levantar postgres y redis con docker
-cd infrastructure
-docker-compose up -d
+# 1. start postgres and redis
+cp .env.example ../infrastructure/.env
+cd ../infrastructure
+docker compose up -d db redis
 
-# 2. ejecutar migraciones
-cd backend
-sqlx migrate run
-
-# 3. iniciar el servidor
+# 2. start the server
+cd ../backend
+cp .env.example .env
 cargo run --release
 ```
 
-la API estará disponible en `http://localhost:8000`.
+Migrations are applied automatically on startup by
+`sqlx::migrate!("./migrations")` in `infrastructure/database.rs`, so `sqlx-cli`
+is not required. The API listens on `http://localhost:8000`.
 
-## 🧪 Testing y Validación (End-to-End)
+## Testing
 
-Los tests se ejecutan programáticamente integrándose a la infraestructura real (Postgres + Redis). En lugar de mocks poco fiables, probamos el pipeline HTTP con los *background workers* activos y comprobamos la aserción en Postgres mediante técnica de "Polling" determinista con timeouts ajustados para CI:
+Integration tests run against real infrastructure rather than mocks. The suite
+starts Postgres and Redis with `testcontainers`, boots the application, posts a
+bet over HTTP, and polls Postgres until the background worker has committed the
+row:
 
 ```bash
 cargo test --test api_integration_test
 ```
 
-### Calidad de Código (CI Stricto)
-El proyecto utiliza un pipeline de CI que exige:
-- **Formateo**: `cargo fmt --all -- --check`
-- **Linting**: `cargo clippy -- -D warnings` (incluyendo `uninlined_format_args` y `unused_assignments`)
-- **Tests**: Validación asíncrona de persistencia y estado.
-- **Mínimo Rust**: 1.88.0 (Requerido por dependencias de Actix v4+ y Edition 2024).
+Polling rather than sleeping is what makes the assertion meaningful: the test
+asserts that the write-behind path completed, not that some fixed interval
+elapsed.
 
-## 🔥 Load Testing con k6
+### CI gates
+
+`.github/workflows/ci.yml` fails the build on any of:
+
+- **Formatting**: `cargo fmt --all -- --check`
+- **Linting**: `cargo clippy -- -D warnings`
+- **Tests**: `cargo test --all-features`
+- **Toolchain**: pinned to Rust 1.88.0
+
+## Load testing
+
+`k6/functional_test.js` is a single-pass smoke test of the HTTP surface;
+`k6/load_test.js` is the load profile. Both take a `BASE_URL` environment
+variable. The full procedure, including the prerequisites and the post-run
+persistence check, is in [benchmarks/HOWTO.md](../benchmarks/HOWTO.md):
 
 ```bash
-# requiere k6 instalado localmente
-cd backend/k6
+cd k6
+k6 run functional_test.js
 k6 run load_test.js
 ```
 
-## ⚙️ Variables de Entorno
+No results are published in this repository yet. `benchmarks/RESULTS.md` is the
+empty table waiting for a run.
 
-las variables de entorno se manejan con archivos `.env` y configuración YAML en `configuration/`.
+## Environment variables
+
+Environment variables come from `.env` files, layered over the YAML in
+`configuration/`:
 
 - **local**: `.env` + `configuration/base.yaml`
-- **producción**: `.env.production` + `configuration/production.yaml`
+- **production**: `.env.production` + `configuration/production.yaml`
 
-ver `.env.example` para la plantilla con todas las variables necesarias y cómo obtenerlas.
+See `.env.example` for the full template.
 
-## 🏗️ Decisiones Arquitectónicas
+## Architectural decisions
 
-### ¿por qué arquitectura hexagonal?
+### Why hexagonal architecture
 
-1. **dominio puro**: las reglas de negocio (validaciones de odds, límites de apuesta) viven en `domain/` sin importar si la persistencia es Postgres, DynamoDB o un mock en memoria.
-2. **testabilidad**: los puertos (`BetRepository`, `CachePort`, `PasswordHasher`) se pueden sustituir por mocks en tests unitarios sin infraestructura real.
-3. **escalabilidad de equipo**: un dev puede modificar lógica de validación sin tocar SQL, y otro puede optimizar queries sin modificar reglas de negocio.
-4. **performance**: usamos `Arc<dyn Trait>` para DI. el costo del dispatch dinámico (~1-2 ns por call) es despreciable frente a la latencia de I/O (database: ~1-5ms, redis: ~0.5ms).
+1. **Pure domain**: business rules live in `domain/` without knowing whether
+   persistence is Postgres, another store, or an in-memory double.
+2. **Testability**: the ports (`BetRepository`, `CachePort`, `PasswordHasher`)
+   can be substituted in unit tests with no infrastructure running.
+3. **Parallel work**: validation logic can change without touching SQL, and
+   queries can change without touching business rules.
 
-### consecuencias
+The cost is more files and one extra level of indirection through `dyn Trait`.
+That trade is taken because the layer boundaries are what make the use cases
+testable without Docker.
 
-- **positivas**: dominio desacoplado, testeable con mocks, extensible sin romper capas existentes.
-- **negativas**: más archivos y un paso de indirección adicional. aceptable dado que el overhead de `dyn Trait` es insignificante frente al I/O.
+### Supporting decisions
 
-### decisiones complementarias
+- **`async-trait`** is used to declare async ports ergonomically.
+- **`DomainError`** carries typed failures via `thiserror`, mapped to HTTP status
+  codes in one place (`errors/mod.rs`), so handlers do not choose status codes
+  ad hoc.
+- **The composition root is `lib.rs`**, which is the only file that names both a
+  port and its concrete adapter.
+- **The Postgres pool is built lazily** (`connect_lazy_with`) with 20 max
+  connections, a 30-second acquire timeout and `min_connections(0)`, so the
+  process starts even when the database is briefly unreachable.
+- **Prometheus metrics carry no labels**, so no per-user or per-match dimension
+  can grow the series count without bound.
 
-- **`async-trait`**: usado para definir puertos async de forma ergonómica.
-- **`DomainError`**: errores de dominio tipados con `thiserror`, mapeados a HTTP en `errors/mod.rs`.
-- **composition root en `lib.rs`**: toda la inyección de dependencias centralizada en un solo lugar.
+## Scaling notes
 
-## 📈 Escalabilidad
-
-- **horizontal**: la API es stateless y puede replicarse sin conflictos (estado distribuido en Redis).
-- **base de datos**: PostgreSQL actuando como fuente de la verdad asíncrona (Write-Behind).
-- **rate limiting compartido**: Token Bucket distribuido entre todos los workers y threads de Actix.
-- **observabilidad de alto nivel**: Combinación de `tracing` para distributed tracing de Petición/Respuesta, sumado a Gauges y Contadores custom en Prometheus (`/metrics`) previniendo Cardinality Traps.
-
----
-
-**Motor de Validación de Alta Concurrencia | Rust + Actix-Web | 2026**
+- **Horizontally**: the API itself is stateless; shared state lives in Redis.
+- **Database**: PostgreSQL is the asynchronous system of record, written by the
+  persister rather than by the request handler.
+- **Rate limiting is per-process.** `actix-governor` holds its token buckets in
+  the instance's memory, so N replicas permit N times the configured per-IP rate.
+  A distributed limiter would be needed before the configured number means
+  anything cluster-wide.
+- **Worker identity is not replica-aware.** The persister and settlement workers
+  each use a fixed consumer name within their consumer group, so running two
+  instances does not currently divide the pending entries between them.
