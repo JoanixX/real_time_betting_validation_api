@@ -94,12 +94,16 @@ failure.
 
 ## Measurement
 
-No performance figures are published here, because none have been measured on
-this code. `benchmarks/HOWTO.md` is the reproducible procedure from a clean clone
-to k6 output, and `benchmarks/RESULTS.md` is the table it fills in. The load
-script (`backend/k6/load_test.js`) declares thresholds and exports its run to
-JSON; whether the code clears those thresholds is an open question until someone
-runs it and commits the export.
+Measured figures, the machine they came from, and the k6 JSON exports behind
+them are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md);
+[benchmarks/HOWTO.md](benchmarks/HOWTO.md) is the procedure to reproduce them.
+
+Read those numbers with their caveats attached, which is why they are not
+repeated here. They were taken on a shared 4-core machine running the service,
+both datastores and the load generator together, and neither run drove the
+service to failure: the ceiling observed at high load was the per-IP rate limiter
+returning 429, not the service breaking. They are a floor, not a capacity
+figure.
 
 ## Data and provenance
 
@@ -120,6 +124,21 @@ migrations in `backend/migrations/` (`users`, `bets`,
   its token buckets in the instance's memory, so the effective limit under N
   replicas is N times the configured 5000 requests per second per IP. The API is
   otherwise stateless and replicable.
+- **Reconciliation zeroes live balances.** `workers/reconciliation_job.rs` treats
+  Postgres as authoritative and overwrites the Redis balance on any mismatch. But
+  `users.balance` is created at 0 and the betting path never writes back to it —
+  only the settlement worker credits winnings. So every scheduled run resets
+  every user's spendable balance to whatever Postgres last recorded, which for a
+  user who has only placed bets is 0. Measured: with the dev cadence in
+  `base.yaml` (every minute), a load run drops to a 96.6% rejection rate within
+  the first minute. Either the debit has to reach Postgres or the job's notion of
+  authority has to change; neither is done yet.
+- **The persister is slower than the request path it feeds.** Measured on a
+  4-core machine: the API accepted ~4572 req/s while the persister committed
+  ~1436 rows/s, so a sustained load above roughly 1400 req/s grows the backlog
+  for as long as it lasts. Nothing is lost — the consumer group drains to parity
+  — but "accepted" can lead "persisted" by minutes, and `bets_stream` is never
+  trimmed, so Redis memory tracks the backlog. See `benchmarks/RESULTS.md`.
 - **The persister and settlement workers run one named consumer each**
   (`persister_1`, `settlement_worker_1`). Two instances of the binary share a
   consumer group but reuse the same consumer name, so pending-entry ownership

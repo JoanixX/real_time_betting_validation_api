@@ -50,8 +50,23 @@ seconds.
 ```bash
 cd backend
 cp .env.example .env
-RUST_LOG=warn cargo run --release
+APP_ENVIRONMENT=local RUST_LOG=warn APP__RECONCILIATION_CRON="0 0 3 * * *" cargo run --release
 ```
+
+`APP_ENVIRONMENT=local` has to be set in the shell, not only in `.env`. The
+config loader picks which env file to read *from* that variable before it loads
+any file (`src/config/mod.rs`), and it defaults to `production` — so the
+`APP_ENVIRONMENT=local` line inside `.env` is never reached, and the service
+would load `production.yaml` and look for `.env.production`.
+
+`APP__RECONCILIATION_CRON` matters for measurement, not just tidiness.
+`configuration/base.yaml` schedules the balance reconciliation job **every
+minute**. That job treats Postgres as authoritative and overwrites Redis, and
+because `users.balance` is created at 0 and nothing on the betting path credits
+it, it zeroes every balance mid-run — after which the API correctly answers 402
+and the run reports a near-total error rate that has nothing to do with load.
+Overriding it to the production cadence keeps a nightly batch job from firing
+120 times during a two-minute measurement.
 
 `RUST_LOG=warn` matters for measurement fidelity. At the default `info` level the
 service emits a structured log line per request through `tracing-actix-web`, and
@@ -145,18 +160,48 @@ Publishing only the first row overstates capacity. Publishing only the second
 hides where the ceiling is. Both rows together are the honest version of a high
 number, and they are more informative to a reader than either one alone.
 
-To find the sustainable regime, lower the peak stage in `load_test.js` (or
-override the VU count) and re-run until the error rate holds near zero.
+`load_test.js` takes two environment overrides for exactly this:
+
+```bash
+k6 run load_test.js                        # offered load, 0.1s think time
+SLEEP=0 PEAK_VUS=100 k6 run load_test.js   # push until something breaks
+```
+
+A run with think time measures the load you offered, not the ceiling: if the
+error rate is zero, all you have learned is that the service absorbed it.
+
+One caveat before reading any saturation number: the per-IP rate limiter is
+configured at 5000 req/s, so a single load-generating host cannot push past it.
+Above that you are measuring `actix-governor` returning 429, not the service
+failing. Check the split before concluding anything:
+
+```bash
+curl -s localhost:8000/metrics | grep betting_api_http_requests_total
+```
+
+If the failures are 429s, the ceiling you found is configuration. Measuring the
+service's own limit needs multiple source IPs or a raised limit.
 
 ## Time budget
+
+Measured on a 4-core machine on 2026-08-23, not estimated.
 
 | Step | Cold | Warm |
 |---|---|---|
 | 1. Start datastores | 1 min | 15 s |
-| 2. Build and start API | 10-20 min | 30 s |
+| 2. Build and start API | 3m34s on 4 cores | 30 s |
 | 3. Smoke test | 10 s | 10 s |
-| 4. Load run | 3 min | 3 min |
-| 5. Persistence check | 1 min | 1 min |
-| Total | about 15-25 min | about 5 min |
+| 4. Load run | 2m30s including setup | 2m30s |
+| 5. Persistence check | 1 min, plus drain time | same |
+| Total | about 10 min | about 4 min |
+
+The cold build scales with core count; expect less on a larger machine and more
+on two cores.
+
+Budget separately for the backlog to drain. The persister commits far slower
+than the API accepts, so after a saturating run it keeps working for several
+minutes — about 6 minutes after a 2-minute run in the recorded results. Wait
+for it before reading the persistence numbers, or you are measuring how long you
+waited.
 
 Add roughly 5 minutes per extra run when characterizing a saturation point.

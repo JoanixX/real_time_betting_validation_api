@@ -38,10 +38,19 @@ const MATCH_ID = __ENV.MATCH_ID || '123e4567-e89b-12d3-a456-426614174000';
 const ODDS = 1.85;
 const STAKE = 10.5;
 
+// Think time between iterations, and the peak of the load profile. Both are
+// overridable because a run with think time measures the offered load, not the
+// system's ceiling: to look for a saturation point, set SLEEP=0 and raise
+// PEAK_VUS until the error rate or latency breaks down. Note that the per-IP
+// rate limiter caps any single-host run at 5000 req/s, so a saturation point
+// found above that is the limiter's, not the service's.
+const SLEEP = parseFloat(__ENV.SLEEP !== undefined ? __ENV.SLEEP : '0.1');
+const PEAK_VUS = parseInt(__ENV.PEAK_VUS || '200', 10);
+
 export const options = {
   stages: [
-    { duration: '30s', target: 50 },
-    { duration: '1m', target: 200 },
+    { duration: '30s', target: Math.max(1, Math.round(PEAK_VUS / 4)) },
+    { duration: '1m', target: PEAK_VUS },
     { duration: '30s', target: 0 },
   ],
   thresholds: {
@@ -105,7 +114,9 @@ export default function (data) {
     'bet accepted (201)': (r) => r.status === 201,
   });
 
-  sleep(0.1);
+  if (SLEEP > 0) {
+    sleep(SLEEP);
+  }
 }
 
 // Writes the run to a JSON file so the numbers can be committed next to the
