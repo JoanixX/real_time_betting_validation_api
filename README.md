@@ -15,7 +15,7 @@ service.
 
 **Runbook:** [backend/README.md](backend/README.md) · **Measurement:**
 [benchmarks/HOWTO.md](benchmarks/HOWTO.md) · **License:**
-[MIT](LICENSE)
+[AGPL-3.0](LICENSE)
 
 ## How it works
 
@@ -143,6 +143,12 @@ migrations in `backend/migrations/` (`users`, `bets`,
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+GNU Affero General Public License v3.0. See [LICENSE](LICENSE).
+
+The network clause is the reason for this choice rather than a permissive
+license: anyone who modifies this service and runs it for users over a network
+has to offer those users the corresponding source. Copying it into a closed
+product or operating a modified version as a hosted service is not permitted
+without releasing the source under the same terms.
 
 Contact: alvaradocjosorio@gmail.com
