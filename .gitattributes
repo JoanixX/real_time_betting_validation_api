@@ -1,0 +1,4 @@
+# The performance-relevant engine is the Rust crate in backend/. The Next.js
+# client in frontend/ is a demonstration UI; marking it vendored keeps GitHub's
+# language statistics pointed at the code this repository is about.
+frontend/** linguist-vendored
