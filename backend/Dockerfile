@@ -1,13 +1,13 @@
 # Etapa 1: Planner
 # genera el recipe.json con el manifiesto de dependencias
-FROM lukemathwalker/cargo-chef:latest-rust-1.84.0-bookworm AS planner
+FROM lukemathwalker/cargo-chef:latest-rust-1.88.0-bookworm AS planner
 WORKDIR /app
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
 # Etapa 2: Builder
 # compila dependencias cacheadas y luego el codigo fuente
-FROM lukemathwalker/cargo-chef:latest-rust-1.84.0-bookworm AS builder
+FROM lukemathwalker/cargo-chef:latest-rust-1.88.0-bookworm AS builder
 WORKDIR /app
 
 # compilamos solo las dependencias (capa cacheada si no cambian)
