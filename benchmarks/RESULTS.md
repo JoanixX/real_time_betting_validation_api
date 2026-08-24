@@ -47,9 +47,9 @@ the second measures configuration. Read both as a floor, not a capacity figure.
 Every component shared four cores with the load generator. That suppresses
 throughput and inflates latency relative to any realistic deployment, where the
 service, the datastores and the client are not competing for the same CPUs.
-Docker was unavailable in this environment, so the datastores are local processes
-rather than the images `infrastructure/docker-compose.yml` pins; the Postgres
-major version differs from the documented one.
+This run did not use Docker: the datastores are local processes rather than the
+images `infrastructure/docker-compose.yml` pins, so the Postgres major version
+differs from the documented one.
 
 ## Persistence check
 
