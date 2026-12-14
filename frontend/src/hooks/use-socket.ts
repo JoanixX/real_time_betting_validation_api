@@ -1,71 +1,42 @@
 'use client';
 
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getSocketClient, type ConnectionState } from '@/lib/socket';
 import { useOddsStore } from '@/store/odds-store';
-import { useBettingStore } from '@/store/betting-store';
-import { WS_EVENTS, BET_STATUS } from '@/lib/constants';
+import { WS_EVENTS } from '@/lib/constants';
+import type { Match } from '@/types/domain';
 
-interface UseSocketOptions {
-  autoConnect?: boolean;
-}
-
-// hook central que conecta el WebSocket y routea eventos a los stores
-export function useSocket(options: UseSocketOptions = {}) {
-  const { autoConnect = true } = options;
-  const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
+export function useSocket(matches: Match[]) {
+  const [state, setState] = useState<ConnectionState>('disconnected');
   const queryClient = useQueryClient();
-
-  const updateOdds = useOddsStore((s) => s.updateOdds);
-  const resolveBet = useBettingStore((s) => s.resolveBet);
-
-  const connect = useCallback(() => {
-    getSocketClient().connect();
-  }, []);
-
-  const disconnect = useCallback(() => {
-    getSocketClient().disconnect();
-  }, []);
+  const updateOdds = useOddsStore(s => s.updateOdds);
 
   useEffect(() => {
-    const client = getSocketClient();
-
-    // estado de conexión
-    const unsubState = client.onStateChange((state) => {
-      setConnectionState(state);
-      if (state === 'connected') {
-        // en la reconoexion hacemos un refetch del snapshot para sync state
+    const socket = getSocketClient();
+    const unsubscribe = socket.onStateChange(next => {
+      setState(next);
+      if (next === 'connected') {
         queryClient.invalidateQueries({ queryKey: ['matches', 'active'] });
       }
     });
-
-    // pipeline WS va a zustand y actualiza odds
-    const unsubOdds = client.on(WS_EVENTS.ODDS_UPDATED, (payload) => {
-      updateOdds(payload.match_id, payload.odds);
-    });
-
-    // pipeline WS va a zustand y actualiza apuesta confirmada
-    const unsubValidated = client.on(WS_EVENTS.BET_ACCEPTED, (payload) => {
-      resolveBet(payload.bet_id, BET_STATUS.ACCEPTED);
-    });
-
-    // pipeline WS va a zustand y actualiza apuesta rechazada
-    const unsubRejected = client.on(WS_EVENTS.BET_REJECTED, (payload) => {
-      resolveBet(payload.bet_id, BET_STATUS.REJECTED);
-    });
-
-    if (autoConnect) {
-      client.connect();
-    }
-
+    const stopOdds = socket.on(WS_EVENTS.ODDS_UPDATED, p => updateOdds(p.match_id, p.odds));
+    socket.connect();
     return () => {
-      unsubState();
-      unsubOdds();
-      unsubValidated();
-      unsubRejected();
+      unsubscribe();
+      stopOdds();
+      socket.disconnect();
     };
-  }, [autoConnect, updateOdds, resolveBet]);
+  }, [queryClient, updateOdds]);
 
-  return { connectionState, isConnected: connectionState === 'connected', connect, disconnect };
+  const ids = matches.map(m => m.id).sort().join(',');
+  useEffect(() => {
+    if (state !== 'connected' || !ids) return;
+    const client = getSocketClient();
+    const events = ids.split(',');
+    events.forEach(id => client.subscription(id, true));
+    return () => events.forEach(id => client.subscription(id, false));
+  }, [state, ids]);
+
+  return state;
 }
