@@ -1,6 +1,3 @@
-// Colocar apuesta
-// orquesta la lógica de negocio usando solo los puertos
-
 use crate::domain::{
     ports::{BettingStateRepository, CachePort},
     Bet, DomainError,
@@ -12,10 +9,10 @@ pub struct PlaceBetUseCase {
     cache: Arc<dyn CachePort>,
 }
 
-// respuesta del caso de uso
 #[derive(Debug)]
 pub struct PlaceBetResult {
     pub bet: Bet,
+    pub replayed: bool,
 }
 
 impl PlaceBetUseCase {
@@ -26,34 +23,33 @@ impl PlaceBetUseCase {
         }
     }
 
-    pub async fn execute(&self, mut bet: Bet) -> Result<PlaceBetResult, DomainError> {
-        // 1. hacemos la validacion y debito atómicamente del redis
-        self.bet_state_repo
-            .place_bet_atomically(
-                bet.id,
-                bet.user_id,
-                bet.match_id,
-                bet.selection.clone(),
-                bet.amount,
-                bet.locked_odds,
-            )
+    pub async fn execute(
+        &self,
+        mut bet: Bet,
+        request_id: Option<uuid::Uuid>,
+    ) -> Result<PlaceBetResult, DomainError> {
+        let accepted_id = self
+            .bet_state_repo
+            .place_bet_atomically(&bet, request_id)
             .await?;
-
-        // 2. transicion de estado a Aceptada
+        let replayed = accepted_id != bet.id;
+        bet.id = accepted_id;
         bet.accept();
+        if replayed {
+            return Ok(PlaceBetResult { bet, replayed });
+        }
 
         tracing::info!(
             bet_id = %bet.id,
             user_id = %bet.user_id,
-            "Apuesta validada y empujada a la cola pending atómicamente"
+            "Bet validated and queued atomically"
         );
 
-        // 3. cache de ultima apuesta (best-effort)
         let cache_key = format!("last_bet:{}", bet.user_id);
         if let Err(e) = self.cache.set(&cache_key, &bet.id.to_string(), 60).await {
-            tracing::warn!("no se pudo actualizar la cache: {:?}", e);
+            tracing::warn!("Cache update failed: {:?}", e);
         }
 
-        Ok(PlaceBetResult { bet })
+        Ok(PlaceBetResult { bet, replayed })
     }
 }
