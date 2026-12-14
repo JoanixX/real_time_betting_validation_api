@@ -1,43 +1,41 @@
-// errores de dominio puros
-// los errores de infraestructura (como sqlx) se manejan en los adaptadores
-
 use super::models::{MatchId, MatchStatus, Odds};
 use super::money::Money;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum DomainError {
-    #[error("Error de validación: {0}")]
+    #[error("Service busy")]
+    Busy,
+    #[error("Validation error: {0}")]
     Validation(String),
 
-    #[error("Entidad no encontrada")]
+    #[error("Record not found")]
     NotFound,
 
-    #[error("Credenciales inválidas")]
+    #[error("Invalid credentials")]
     AuthenticationFailed,
 
-    #[error("Entidad duplicada: {0}")]
+    #[error("Duplicate record: {0}")]
     Duplicate(String),
 
-    #[error("Error interno: {0}")]
+    #[error("Internal error: {0}")]
     Internal(String),
 
-    // Nuevos errores de negocio especificos
-    #[error("Saldo insuficiente. Disponible: {available:?}, Requerido: {required:?}")]
+    #[error("Insufficient funds. Available: {available:?}, Required: {required:?}")]
     InsufficientFunds { available: Money, required: Money },
 
-    #[error("El partido no está activo. Estado actual: {status:?}")]
+    #[error("Match inactive. Current status: {status:?}")]
     MatchNotActive {
         match_id: MatchId,
         status: MatchStatus,
     },
 
-    #[error("Las cuotas han cambiado. Solicitadas: {requested:?}, Actuales: {current:?}")]
+    #[error("Odds have changed. Requested: {requested:?}, Current: {current:?}")]
     OddsChanged { requested: Odds, current: Odds },
 
-    #[error("Monto de apuesta inválido: {0}")]
+    #[error("Invalid stake: {0}")]
     InvalidAmount(String),
 
-    #[error("Falla de infraestructura: {0}")]
+    #[error("Infrastructure failure: {0}")]
     InfrastructureError(String),
 }
