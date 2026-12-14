@@ -25,13 +25,13 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# secretos y variables de entorno
+# Secrets and environment variables
 .env
 .env.local
 .env.production
 .env*.local
 
-# sí versionamos la plantilla pública
+# Track the public template
 !.env.example
 
 # vercel
