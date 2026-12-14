@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import {
   Card,
   CardContent,
@@ -25,17 +25,23 @@ export function BettingSlip() {
 
   const { mutate: placeBet, isPending } = usePlaceBet();
 
+  // Match SQL settlement, which truncates fractional cents per ticket.
+  const cents = Math.round((selection?.amount ?? 0) * 100);
+  const validAmount = Number.isSafeInteger(cents) && cents > 0 && cents / 100 === selection?.amount;
+  const payout = validAmount && selection
+    ? (Number(BigInt(cents) * BigInt(Math.round(selection.odds * 1000)) / BigInt(1000)) / 100).toFixed(2)
+    : '—';
+
   const handleSubmit = useCallback(() => {
-    if (!selection) return;
-    const betUserId = userId ?? 'demo-user';
+    if (!selection || !userId) return;
     placeBet({
-      user_id: betUserId,
+      request_id: selection.requestId,
+      user_id: userId,
+      selection: 'HomeWin',
       match_id: selection.matchId,
       amount: selection.amount,
       odds: selection.odds,
-    });
-    // ahora limpiamos luego de hacer el intento
-    clearSelection();
+    }, { onSuccess: clearSelection });
   }, [userId, selection, placeBet, clearSelection]);
 
   const handleAmountChange = useCallback(
@@ -53,11 +59,11 @@ export function BettingSlip() {
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle className="text-lg">Boleta de apuestas</CardTitle>
+            <CardTitle className="text-lg">Bet slip</CardTitle>
             <CardDescription>
               {!selection
-                ? 'Selecciona una cuota para apostar'
-                : '1 selección rápida en curso'}
+                ? 'Select odds to place a bet'
+                : 'One selection'}
             </CardDescription>
           </div>
           {selection && (
@@ -67,7 +73,7 @@ export function BettingSlip() {
               onClick={clearSelection}
               className="text-muted-foreground"
             >
-              Cerrar
+              Close
             </Button>
           )}
         </div>
@@ -78,7 +84,7 @@ export function BettingSlip() {
           <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
             <AlertCircle className="mb-2 h-8 w-8" />
             <p className="text-sm">
-              Click &ldquo;Apostar&rdquo; en un partido para armar tu slip rápido
+              Select &ldquo;Bet&rdquo; on a match to add it to your slip.
             </p>
           </div>
         ) : (
@@ -89,7 +95,7 @@ export function BettingSlip() {
                   {selection.homeTeam} vs {selection.awayTeam}
                 </p>
                 <Badge variant="outline" className="mt-1">
-                  Cuota: {selection.odds.toFixed(2)}
+                  Home win · Odds {selection.odds.toFixed(3)}
                 </Badge>
               </div>
               <Button
@@ -106,13 +112,13 @@ export function BettingSlip() {
               <Input
                 type="number"
                 min={0}
-                step={5}
+                step={0.01}
                 value={selection.amount}
                 onChange={(e) => handleAmountChange(e.target.value)}
                 className="h-8 text-sm"
               />
               <span className="whitespace-nowrap text-xs text-muted-foreground">
-                → ${(selection.amount * selection.odds).toFixed(2)}
+                → ${payout}
               </span>
             </div>
           </div>
@@ -122,27 +128,27 @@ export function BettingSlip() {
       {selection && (
         <CardFooter className="flex-col space-y-3 border-t pt-4">
           <div className="flex w-full justify-between text-sm">
-            <span className="text-muted-foreground">Monto</span>
+            <span className="text-muted-foreground">Stake</span>
             <span className="font-medium">${selection.amount.toFixed(2)}</span>
           </div>
           <div className="flex w-full justify-between text-sm">
-            <span className="text-muted-foreground">Ganancia potencial</span>
+            <span className="text-muted-foreground">Potential payout</span>
             <span className="font-bold text-green-500">
-              ${(selection.amount * selection.odds).toFixed(2)}
+              ${payout}
             </span>
           </div>
           <Button
             className="w-full"
             size="lg"
             onClick={handleSubmit}
-            disabled={isPending || selection.amount <= 0}
+            disabled={isPending || !validAmount}
           >
             {isPending ? (
-              <span className="animate-pulse">Colocando apuesta...</span>
+              <span className="animate-pulse">Placing bet...</span>
             ) : (
               <>
                 <Send className="mr-2 h-4 w-4" />
-                Colocar apuesta
+                Place bet
               </>
             )}
           </Button>
