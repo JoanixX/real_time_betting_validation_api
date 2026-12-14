@@ -1,6 +1,3 @@
-// Registrar usuario
-// depende solo de puertos, no de implementaciones concretas
-
 use crate::domain::ports::{PasswordHasher, UserRepository};
 use crate::domain::DomainError;
 use std::sync::Arc;
@@ -27,25 +24,24 @@ impl RegisterUserUseCase {
         password: &str,
         name: &str,
     ) -> Result<RegisterResult, DomainError> {
-        // Validaciones de dominio
         if email.is_empty() || !email.contains('@') {
-            return Err(DomainError::Validation("email inválido".to_string()));
+            return Err(DomainError::Validation("Invalid email".to_string()));
         }
         if password.len() < 8 {
             return Err(DomainError::Validation(
-                "la contraseña debe tener al menos 8 caracteres".to_string(),
+                "Passwords require at least eight bytes".to_string(),
             ));
         }
 
-        // hashear vía puerto
-        let password_hash = self.hasher.hash(password)?;
+        let hasher = self.hasher.clone();
+        let password = password.to_owned();
+        let password_hash = super::password_task(move || hasher.hash(&password)).await?;
         let user_id = crate::domain::UserId::from(Uuid::new_v4());
 
-        // persistir vía puerto
         self.user_repo
             .save(user_id, email, &password_hash, name)
             .await?;
-        tracing::info!(user_id = %user_id, "usuario registrado");
+        tracing::info!(user_id = %user_id, "User registered");
 
         Ok(RegisterResult { user_id: user_id.0 })
     }
