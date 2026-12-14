@@ -1,6 +1,3 @@
-// entidades de dominio puras sin dtos de http
-// los request/response types van en el adaptador de handlers
-
 use super::money::Money;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -52,9 +49,8 @@ impl From<Uuid> for BetId {
     }
 }
 
-// Representa las cuotas (odds) usando un entero en milésimas
-// por ejemplo : 2.50 = 2500, 1.05 = 1050
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// Decimal odds scaled by 1,000. A price of 1.85 is stored as 1,850.
 pub struct Odds {
     pub value_thousandths: u32,
 }
@@ -64,7 +60,6 @@ impl Odds {
         Self { value_thousandths }
     }
 
-    // convierte un float a milesimas solo para la entrada de datos
     pub fn from_decimal(odds: f64) -> Self {
         Self {
             value_thousandths: (odds * 1000.0).round() as u32,
@@ -129,7 +124,6 @@ impl BetStatus {
     }
 }
 
-// representa a un usuario dentro del subdominio de apuestas
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
     pub id: UserId,
@@ -191,8 +185,6 @@ mod tests {
 
         assert_eq!(user_id.0, uuid);
         assert_eq!(match_id.0, uuid);
-        // esto no compilaria por los newtypes, lo cual es el objetivo
-        // assert_eq!(user_id, match_id)
     }
 
     #[test]
