@@ -1,43 +1,28 @@
-# Etapa 1: Planner
-# genera el recipe.json con el manifiesto de dependencias
-FROM lukemathwalker/cargo-chef:latest-rust-1.88.0-bookworm AS planner
+FROM rust:1.100.1-bookworm AS builder
 WORKDIR /app
-COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+COPY Cargo.toml Cargo.lock ./
+COPY src src
+COPY migrations migrations
+RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --locked --release
 
-# Etapa 2: Builder
-# compila dependencias cacheadas y luego el codigo fuente
-FROM lukemathwalker/cargo-chef:latest-rust-1.88.0-bookworm AS builder
-WORKDIR /app
-
-# compilamos solo las dependencias (capa cacheada si no cambian)
-COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json
-
-# copiamos el codigo fuente real y compilamos
-COPY . .
-ENV SQLX_OFFLINE=true
-RUN cargo build --release
-
-# Etapa 3: Runtime
-# imagen minima solo con el binario
+# Minimal runtime image
 FROM debian:bookworm-slim AS runtime
 WORKDIR /app
 
-# certificados raiz para llamadas https salientes
+# Root certificates for outbound HTTPS requests
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# secops: usuario sin privilegios
+# Run without root privileges
 RUN groupadd --system appgroup && useradd --system --gid appgroup appuser
 
-# copiamos el binario y la configuracion
+# Include runtime configuration and migrations
 COPY --from=builder /app/target/release/betting_validation_api betting_validation_api
 COPY configuration configuration
 COPY migrations migrations
 
-# permisos y usuario
+# Grant the application user access to its working directory
 RUN chown -R appuser:appgroup /app
 USER appuser
 
