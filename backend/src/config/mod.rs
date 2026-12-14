@@ -6,10 +6,11 @@ use std::convert::{TryFrom, TryInto};
 
 #[derive(Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub demo_mode: bool,
     pub application: ApplicationSettings,
     pub database: DatabaseSettings,
     pub redis: RedisSettings,
-    // expresion cron para el job de reconciliacion de balances
     #[serde(default = "default_reconciliation_cron")]
     pub reconciliation_cron: String,
 }
@@ -84,14 +85,14 @@ impl DatabaseSettings {
 }
 
 pub fn get_configuration() -> Result<Settings, config::ConfigError> {
-    let base_path = std::env::current_dir().expect("Falló al determinar el directorio actual");
+    let base_path = std::env::current_dir().expect("Failed to resolve the current directory");
     let configuration_directory = base_path.join("configuration");
 
-    // Cargamos el .env apropiado según el entorno
+    // Select the environment before loading its dotenv file.
     let environment: Environment = std::env::var("APP_ENVIRONMENT")
         .unwrap_or_else(|_| "production".into())
         .try_into()
-        .expect("Falló al parsear APP_ENVIRONMENT.");
+        .expect("Failed to parse APP_ENVIRONMENT");
 
     let env_file = match environment {
         Environment::Local => ".env",
@@ -104,7 +105,6 @@ pub fn get_configuration() -> Result<Settings, config::ConfigError> {
 
     let environment_filename = format!("{}.yaml", environment.as_str());
 
-    // cargamos: base.yaml -> entorno.yaml -> variables de entorno con prefijo APP__
     let mut settings: Settings = Config::builder()
         .add_source(File::from(configuration_directory.join("base.yaml")))
         .add_source(File::from(configuration_directory.join(environment_filename)).required(false))
@@ -112,7 +112,6 @@ pub fn get_configuration() -> Result<Settings, config::ConfigError> {
         .build()?
         .try_deserialize()?;
 
-    // upstash se inyecta directo desde env vars (no usan prefijo APP_)
     if let Ok(url) = std::env::var("UPSTASH_REDIS_REST_URL") {
         settings.redis.upstash_redis_rest_url = Some(url);
     }
@@ -123,7 +122,6 @@ pub fn get_configuration() -> Result<Settings, config::ConfigError> {
         settings.redis.connection_url = Some(Secret::new(redis_url));
     }
 
-    // si existe DATABASE_URL, la parseamos y sobreescribimos los campos del struct
     if let Ok(db_url) = std::env::var("DATABASE_URL") {
         if let Some(parsed) = parse_database_url(&db_url) {
             settings.database.host = parsed.host;
@@ -196,7 +194,7 @@ impl TryFrom<String> for Environment {
             "local" => Ok(Self::Local),
             "production" => Ok(Self::Production),
             other => Err(format!(
-                "{other} no es un entorno soportado. Usa 'local' o 'production'.",
+                "Unsupported environment '{other}'. Choose 'local' or 'production'.",
             )),
         }
     }
