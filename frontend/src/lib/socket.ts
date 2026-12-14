@@ -1,17 +1,14 @@
 import { WS_BASE_URL } from "./constants";
 import type { WSEvent, WSEventType, WSEventPayloadMap } from "@/types/domain";
 
-// configuración del cliente WS
 interface SocketConfig {
   url: string;
-  // Reconexión exponencial
   reconnect: boolean;
-  reconnectBaseDelay: number; // ms — primer reintento
-  reconnectMaxDelay: number; // ms — tope del backoff
+  reconnectBaseDelay: number; // initial retry delay in milliseconds
+  reconnectMaxDelay: number; // maximum retry delay in milliseconds
   reconnectMaxAttempts: number;
-  // heartbeat
-  heartbeatInterval: number; // ms — cada cuánto mandamos ping
-  heartbeatTimeout: number; // ms — cuánto esperamos el pong
+  heartbeatInterval: number; // ping interval in milliseconds
+  heartbeatTimeout: number; // pong timeout in milliseconds
 }
 
 const DEFAULT_CONFIG: SocketConfig = {
@@ -24,33 +21,22 @@ const DEFAULT_CONFIG: SocketConfig = {
   heartbeatTimeout: 5_000,
 };
 
-// callbacks del ciclo de vida
 type ConnectionHandler = () => void;
 type ErrorHandler = (error: Event) => void;
 type EventCallback<T = unknown> = (payload: T) => void;
 
-// estado de conexión observable
 export type ConnectionState =
   | "disconnected"
   | "connecting"
   | "connected"
   | "reconnecting";
 
-// se envia mensaje encolado mientras el socket está desconectado
 interface QueuedMessage {
   data: string;
   timestamp: number;
 }
 
-/**
- * clienet WebSocket nativo con:
- * - reconexion exponencial con jitter
- * - Message queueing para envíos durante desconexión
- * - Heartbeat para detectar conexiones zombies
- * - event emitter tipado estricto
- *
- * ejemplo: `const ws = NativeSocketClient.getInstance()`
- */
+/** Shared WebSocket with jittered retries, queued messages and a heartbeat. */
 export class NativeSocketClient {
   private static instance: NativeSocketClient | null = null;
 
@@ -62,13 +48,10 @@ export class NativeSocketClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // mensajes que se envían al reconectar
   private messageQueue: QueuedMessage[] = [];
   private readonly maxQueueSize = 100;
 
-  // event listeners tipados — Map<evento, Set<callbacks>>
   private eventListeners = new Map<string, Set<EventCallback>>();
-  // listeners de ciclo de vida
   private onConnectHandlers = new Set<ConnectionHandler>();
   private onDisconnectHandlers = new Set<ConnectionHandler>();
   private onErrorHandlers = new Set<ErrorHandler>();
@@ -86,13 +69,11 @@ export class NativeSocketClient {
     return NativeSocketClient.instance;
   }
 
-  // Para tests — destruye la instancia
   static resetInstance(): void {
     NativeSocketClient.instance?.disconnect();
     NativeSocketClient.instance = null;
   }
 
-  // conexión
   connect(): void {
     if (
       this.ws?.readyState === WebSocket.OPEN ||
@@ -102,7 +83,7 @@ export class NativeSocketClient {
     }
 
     this.setState("connecting");
-    this.ws = new WebSocket(this.config.url);
+    this.ws = new WebSocket(this.config.url + "/ws/" + crypto.randomUUID());
 
     this.ws.onopen = () => {
       this.setState("connected");
@@ -136,22 +117,26 @@ export class NativeSocketClient {
   }
 
   disconnect(): void {
-    this.config.reconnect = false; // evita que reconecte al cerrar
+    this.config.reconnect = false;
     this.clearReconnectTimer();
     this.stopHeartbeat();
 
     if (this.ws) {
-      this.ws.onclose = null; // evita trigger de reconexión
+      this.ws.onclose = null;
       this.ws.close(1000, "Client disconnect");
       this.ws = null;
     }
 
     this.setState("disconnected");
-    // Re-habilitar para futuras conexiones
     this.config.reconnect = true;
   }
 
-  // envío de mensajes
+  subscription(matchId: string, active: boolean) {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send((active ? 'SUB:' : 'UNSUB:') + matchId);
+    }
+  }
+
   send(type: string, payload: unknown): void {
     const message = JSON.stringify({ type, payload });
 
@@ -162,7 +147,6 @@ export class NativeSocketClient {
     }
   }
 
-  // event emitter tipado
   on<T extends WSEventType>(
     event: T,
     callback: EventCallback<WSEventPayloadMap[T]>,
@@ -173,7 +157,6 @@ export class NativeSocketClient {
     const listeners = this.eventListeners.get(event)!;
     listeners.add(callback as EventCallback);
 
-    // Retorna unsubscribe
     return () => {
       listeners.delete(callback as EventCallback);
       if (listeners.size === 0) {
@@ -182,12 +165,10 @@ export class NativeSocketClient {
     };
   }
 
-  // suscribirse a TODOS los eventos (para debug/logging)
   onAny(callback: EventCallback<WSEvent>): () => void {
     return this.on("*" as WSEventType, callback as EventCallback);
   }
 
-  // listeners de ciclo de vida
   onConnect(handler: ConnectionHandler): () => void {
     this.onConnectHandlers.add(handler);
     return () => this.onConnectHandlers.delete(handler);
@@ -208,7 +189,6 @@ export class NativeSocketClient {
     return () => this.onStateChangeHandlers.delete(handler);
   }
 
-  // getters
   get connectionState(): ConnectionState {
     return this.state;
   }
@@ -221,40 +201,43 @@ export class NativeSocketClient {
     return this.messageQueue.length;
   }
 
-  // internos
-  // parsea el mensaje y routea al listener correcto
   private handleMessage(raw: string): void {
-    // pong del heartbeat
+    if (raw.startsWith('SUBSCRIBED ') || raw.startsWith('UNSUBSCRIBED ')) return;
     if (raw === "pong") {
       this.clearHeartbeatTimeout();
       return;
     }
 
     try {
-      const event = JSON.parse(raw) as WSEvent;
+      const message = JSON.parse(raw);
+      if (message.type === 'ODDS_UPDATE') {
+        const odds = Number(message.odds);
+        if (Number.isFinite(odds) && odds >= 1) {
+          this.eventListeners.get('odds:updated')?.forEach(cb =>
+            cb({ match_id: message.match_id, odds, timestamp: Date.now() }));
+        }
+        return;
+      }
+      const event = message as WSEvent;
 
-      // Listeners específicos del evento
       const listeners = this.eventListeners.get(event.type);
       if (listeners) {
         listeners.forEach((cb) => cb(event.payload));
       }
 
-      // listeners wildcard
       const wildcardListeners = this.eventListeners.get("*");
       if (wildcardListeners) {
         wildcardListeners.forEach((cb) => cb(event));
       }
     } catch {
-      console.warn("[WS] Mensaje no parseable:", raw);
+      console.warn("[WS] Unrecognized message:", raw);
     }
   }
 
-  // reconexión con exponential backoff + jitter
   private scheduleReconnect(): void {
     this.setState("reconnecting");
     this.reconnectAttempts++;
 
-    // delay = base * 2^attempt + jitter random
     const exponentialDelay =
       this.config.reconnectBaseDelay * Math.pow(2, this.reconnectAttempts - 1);
     const jitter = Math.random() * this.config.reconnectBaseDelay;
@@ -264,7 +247,7 @@ export class NativeSocketClient {
     );
 
     console.info(
-      `[WS] Reconectando en ${Math.round(delay)}ms (intento ${this.reconnectAttempts}/${this.config.reconnectMaxAttempts})`,
+      `[WS] Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts}/${this.config.reconnectMaxAttempts})`,
     );
 
     this.reconnectTimer = setTimeout(() => {
@@ -280,15 +263,13 @@ export class NativeSocketClient {
     this.reconnectAttempts = 0;
   }
 
-  // heartbeat que detecta conexiones zombies
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) {
         this.ws.send("ping");
-        // si no recibimos pong, la conexión está muerta
         this.heartbeatTimeoutTimer = setTimeout(() => {
-          console.warn("[WS] Heartbeat timeout — cerrando conexión zombie");
+          console.warn("[WS] Heartbeat timeout — closing inactive connection");
           this.ws?.close(4000, "Heartbeat timeout");
         }, this.config.heartbeatTimeout);
       }
@@ -313,7 +294,6 @@ export class NativeSocketClient {
   // Message queue
   private enqueue(data: string): void {
     if (this.messageQueue.length >= this.maxQueueSize) {
-      // Dropeamos el más viejo
       this.messageQueue.shift();
     }
     this.messageQueue.push({ data, timestamp: Date.now() });
@@ -327,20 +307,18 @@ export class NativeSocketClient {
       return;
 
     console.info(
-      `[WS] Flushing ${this.messageQueue.length} mensajes encolados`,
+      `[WS] Flushing ${this.messageQueue.length} queued messages`,
     );
     const queue = [...this.messageQueue];
     this.messageQueue = [];
 
     for (const msg of queue) {
-      // descartamos mensajes de más de 60s
       if (Date.now() - msg.timestamp < 60_000) {
         this.ws!.send(msg.data);
       }
     }
   }
 
-  // actualiza estado y notifica
   private setState(newState: ConnectionState): void {
     if (this.state === newState) return;
     this.state = newState;
@@ -348,7 +326,6 @@ export class NativeSocketClient {
   }
 }
 
-// exportamos el singleton helper
 export function getSocketClient(
   config?: Partial<SocketConfig>,
 ): NativeSocketClient {
