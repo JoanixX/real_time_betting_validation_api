@@ -3,15 +3,13 @@
 Copy-and-paste sequence from a clean clone to k6 output. Every command is meant
 to be run as written, in order, from the repository root unless stated otherwise.
 
-Nothing in this repository has been measured yet. This document exists so that
-the first measurement is reproducible, not so that a number can be quoted before
-it is taken.
+See [recorded results](RESULTS.md) for the historical baseline.
 
 ## Prerequisites
 
 | Tool | Version | Check | Install |
 |---|---|---|---|
-| Rust | 1.88.0 (the version CI pins) | `rustc --version` | `rustup toolchain install 1.88.0` |
+| Rust | 1.100.1 (the version CI pins) | `rustc --version` | `rustup toolchain install 1.100.1` |
 | Docker | any release with Compose v2 | `docker compose version` | https://docs.docker.com/get-docker/ |
 | k6 | 0.50 or newer | `k6 version` | https://grafana.com/docs/k6/latest/set-up/install-k6/ |
 
@@ -50,7 +48,7 @@ seconds.
 ```bash
 cd backend
 cp .env.example .env
-APP_ENVIRONMENT=local RUST_LOG=warn APP__RECONCILIATION_CRON="0 0 3 * * *" cargo run --release
+APP_ENVIRONMENT=local RUST_LOG=warn cargo run --release
 ```
 
 `APP_ENVIRONMENT=local` has to be set in the shell, not only in `.env`. The
@@ -59,14 +57,7 @@ any file (`src/config/mod.rs`), and it defaults to `production` — so the
 `APP_ENVIRONMENT=local` line inside `.env` is never reached, and the service
 would load `production.yaml` and look for `.env.production`.
 
-`APP__RECONCILIATION_CRON` matters for measurement, not just tidiness.
-`configuration/base.yaml` schedules the balance reconciliation job **every
-minute**. That job treats Postgres as authoritative and overwrites Redis, and
-because `users.balance` is created at 0 and nothing on the betting path credits
-it, it zeroes every balance mid-run — after which the API correctly answers 402
-and the run reports a near-total error rate that has nothing to do with load.
-Overriding it to the production cadence keeps a nightly batch job from firing
-120 times during a two-minute measurement.
+Leave reconciliation enabled to exercise it during the run.
 
 `RUST_LOG=warn` matters for measurement fidelity. At the default `info` level the
 service emits a structured log line per request through `tracing-actix-web`, and
@@ -99,14 +90,8 @@ registers 20 users first; because password hashing is Argon2, that phase takes
 noticeably longer than the request rate would suggest.
 
 The run writes `backend/k6/results/load_test_<timestamp>.json` and prints a short
-digest. To use k6's own exporter instead of the in-script one:
-
-```bash
-k6 run --summary-export results/load_test_manual.json load_test.js
-```
-
-Copy the numbers into `benchmarks/RESULTS.md` and commit both that file and the
-JSON.
+digest. Only share summaries with setup data removed. Raw exports can
+contain session tokens.
 
 ## Step 5 — Verify the write-behind path actually persisted (about 1 minute)
 
@@ -133,17 +118,10 @@ Container names come from the Compose project directory. If yours differ, use
 
 ## Step 6 — Reset between runs
 
-Redis keeps each user's balance and each match's odds across runs, and the stream
-keeps growing. Start from a clean slate so a second run is comparable to the
-first:
-
-```bash
-docker exec -it infrastructure-redis-1 redis-cli FLUSHALL
-docker exec -it infrastructure-db-1 \
-  psql -U postgres -d betting_db -c "TRUNCATE bets, users CASCADE;"
-```
-
-Restart the API after a `FLUSHALL` so the persister recreates its consumer group.
+Use a fresh Compose project with separate volumes for isolated runs.
+For repeated runs on the same fixture, record the initial row count, compare
+the delta with accepted tickets, and verify both group lag and pending counts.
+The load script registers new users on every run.
 
 ## Reporting a saturated run
 
