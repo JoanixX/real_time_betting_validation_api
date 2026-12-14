@@ -2,18 +2,14 @@
 
 import { create } from 'zustand';
 
-// mapa de odds
 interface OddsEntry {
   odds: number;
-  lastUpdated: number; // es un Date.now() timestamp
+  lastUpdated: number; // Unix timestamp in milliseconds
 }
 
 interface OddsState {
-  // Estado
-  // usamos un record plano para O(1) en los lookups y comparaciones por referencia
   odds: Record<string, OddsEntry>;
 
-  // Acciones
   updateOdds: (matchId: string, odds: number) => void;
   updateOddsBatch: (updates: Array<{ match_id: string; odds: number }>) => void;
   removeMatch: (matchId: string) => void;
@@ -51,13 +47,11 @@ export const useOddsStore = create<OddsState>((set) => ({
   clear: () => set({ odds: {} }),
 }));
 
-// se usa el selector helper para leer odds de un match específico
-// la re-renderizacion granular es O(1) con zustand
+// Subscribe to one price so unrelated price ticks do not rerender the row.
 export function useMatchOdds(matchId: string): number | undefined {
   return useOddsStore((s) => s.odds[matchId]?.odds);
 }
 
-// selector para saber la fecha de ultima actualizacion
 export function useMatchOddsTimestamp(matchId: string): number | undefined {
   return useOddsStore((s) => s.odds[matchId]?.lastUpdated);
 }
