@@ -15,6 +15,7 @@ const BASE_URL = __ENV.BASE_URL || 'http://localhost:8000';
 export const options = {
   vus: 1,
   iterations: 1,
+  thresholds: { checks: ["rate==1"] },
 };
 
 export default function () {
@@ -70,6 +71,7 @@ export default function () {
   // 4. place a bet. The handler answers 201 once the ticket is on the Redis
   // stream; the status field comes from BetStatus::as_str(), which is
   // uppercase (see backend/src/domain/models.rs).
+  json.headers.Authorization = 'Bearer ' + JSON.parse(loginRes.body).token;
   const betRes = http.post(
     `${BASE_URL}/bets`,
     JSON.stringify({
