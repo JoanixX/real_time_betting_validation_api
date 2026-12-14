@@ -3,7 +3,6 @@ export const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:800
 export const HEALTH_CHECK_INTERVAL_MS = 30_000;
 export const ACTIVITY_LOG_MAX_ENTRIES = 8;
 
-// endpoints del backend rust
 export const ENDPOINTS = {
   HEALTH_CHECK: '/health_check',
   BETS: '/bets',
@@ -12,11 +11,11 @@ export const ENDPOINTS = {
 } as const;
 
 export const BET_STATUS = {
-  PENDING: 'Pending',
-  ACCEPTED: 'Accepted',
-  REJECTED: 'Rejected',
-  WON: 'Won',
-  LOST: 'Lost',
+  PENDING: 'PENDING',
+  ACCEPTED: 'ACCEPTED',
+  REJECTED: 'REJECTED',
+  WON: 'WON',
+  LOST: 'LOST',
 } as const;
 
 export const BET_SELECTION = {
