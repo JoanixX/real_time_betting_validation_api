@@ -6,7 +6,7 @@ import { HEALTH_CHECK_INTERVAL_MS } from '@/lib/constants';
 import { useBettingStore } from '@/store/betting-store';
 import { useEffect } from 'react';
 
-// polling del health check con TanStack Query (refetch automático)
+// The health check measures API reachability, independent of the odds socket.
 export function useHealthCheck() {
   const setOnline = useBettingStore((s) => s.setOnline);
 
@@ -14,11 +14,9 @@ export function useHealthCheck() {
     queryKey: ['health-check'],
     queryFn: checkHealth,
     refetchInterval: HEALTH_CHECK_INTERVAL_MS,
-    // no reintentar mucho para health checks
     retry: 1,
   });
 
-  // Sincronizamos con el store
   useEffect(() => {
     setOnline(query.data === true);
   }, [query.data, setOnline]);
