@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import type { ActivityLogEntry, BetTicket, BetStatus } from '@/types/domain';
 import { ACTIVITY_LOG_MAX_ENTRIES } from '@/lib/constants';
 
-// apuesta pendiente, que va a esperar confirmación WS
 interface PendingBet {
   bet_id: string;
   ticket: BetTicket;
@@ -12,20 +11,16 @@ interface PendingBet {
 }
 
 interface BettingState {
-  // Estado
   lastBet: BetTicket | null;
   activityLog: ActivityLogEntry[];
   isOnline: boolean;
   pendingBets: Map<string, PendingBet>;
 
-  // Acciones
   addLogEntry: (entry: ActivityLogEntry) => void;
   setLastBet: (bet: BetTicket) => void;
   setOnline: (status: boolean) => void;
   clearLog: () => void;
 
-  // Flujo de apuesta: REST envía, se vuelvepending, 
-  // el WS confirma o rechaza y se envía el log
   addPendingBet: (betId: string, ticket: BetTicket) => void;
   resolveBet: (betId: string, status: BetStatus) => void;
 }
@@ -36,6 +31,7 @@ export const useBettingStore = create<BettingState>((set) => ({
   isOnline: false,
   pendingBets: new Map(),
 
+  // Retain only the most recent activity for the dashboard.
   addLogEntry: (entry) => set((state) => ({
     activityLog: [
       entry,
@@ -49,7 +45,6 @@ export const useBettingStore = create<BettingState>((set) => ({
 
   clearLog: () => set({ activityLog: [] }),
 
-  // se agrega apuesta a pending mientras hasta que se confirme el WS
   addPendingBet: (betId, ticket) =>
     set((state) => {
       const next = new Map(state.pendingBets);
@@ -57,7 +52,6 @@ export const useBettingStore = create<BettingState>((set) => ({
       return { pendingBets: next };
     }),
 
-  // WS confirma o rechaza y sacamos de pending y logueamos
   resolveBet: (betId, status) =>
     set((state) => {
       const next = new Map(state.pendingBets);
