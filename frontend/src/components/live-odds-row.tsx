@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useLiveOdds } from '@/hooks/use-live-odds';
 import { useSelectionsStore } from '@/store/selections-store';
-import { cn } from '@/lib/utils';
 import { Plus, Check } from 'lucide-react';
 import type { MatchStatus } from '@/types/domain';
 import { MATCH_STATUS } from '@/lib/constants';
@@ -18,8 +17,6 @@ interface LiveOddsRowProps {
   status: MatchStatus;
 }
 
-// fila memoizada, este solo re-renderiza cuando cambian los odds de ESTE match
-// o cuando cambia su selección en el betting slip
 const LiveOddsRow = React.memo(function LiveOddsRow({
   matchId,
   homeTeam,
@@ -29,46 +26,36 @@ const LiveOddsRow = React.memo(function LiveOddsRow({
   const { odds } = useLiveOdds(matchId);
   const rowRef = useRef<HTMLTableRowElement>(null);
   const priceRef = useRef<HTMLSpanElement>(null);
-  
-  // guardamos referencias mutables sin causar renders
+
   const prevOddsRef = useRef<number | undefined>(odds);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // efecto flash O(1)
   useEffect(() => {
-    // si no hay odds previos o no ha cambiado  no hacemos nada
     if (prevOddsRef.current === undefined || odds === undefined || prevOddsRef.current === odds) {
       prevOddsRef.current = odds;
       return;
     }
 
     const isUp = odds > prevOddsRef.current;
-    
-    // Cleanup previo
+
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
 
-    // removemos clases de animaciones previas preventivamente
     rowRef.current?.classList.remove('bg-green-500/10', 'bg-red-500/10');
     priceRef.current?.classList.remove('text-green-500', 'text-red-500');
 
-    // nuevas clases
     const baseColorClass = isUp ? 'bg-green-500/10' : 'bg-red-500/10';
     const textColorClass = isUp ? 'text-green-500' : 'text-red-500';
 
     rowRef.current?.classList.add(baseColorClass, 'transition-colors', 'duration-75');
     priceRef.current?.classList.add(textColorClass, 'transition-colors', 'duration-75');
 
-    // Cleanup
     timeoutRef.current = setTimeout(() => {
       rowRef.current?.classList.remove(baseColorClass);
       priceRef.current?.classList.remove(textColorClass);
-      // forzar que vuelvan sutiles usando clases default 
-      // con el tailwind base del componente
     }, 500);
 
-    // guardamos el valor
     prevOddsRef.current = odds;
 
     return () => {
@@ -87,11 +74,12 @@ const LiveOddsRow = React.memo(function LiveOddsRow({
       clearSelection();
     } else if (odds !== undefined) {
       setSelection({
+        requestId: crypto.randomUUID(),
         matchId,
         homeTeam,
         awayTeam,
         odds,
-        amount: 10, // Monto default
+        amount: 10,
       });
     }
   };
@@ -123,7 +111,7 @@ const LiveOddsRow = React.memo(function LiveOddsRow({
 
       <TableCell className="text-right tabular-nums text-lg font-bold">
         <span ref={priceRef}>
-          {odds?.toFixed(2) ?? '—'}
+          {odds?.toFixed(3) ?? '—'}
         </span>
       </TableCell>
 
@@ -137,12 +125,12 @@ const LiveOddsRow = React.memo(function LiveOddsRow({
           {isSelected ? (
             <>
               <Check className="mr-1 h-4 w-4" />
-              Agregado
+              Added
             </>
           ) : (
             <>
               <Plus className="mr-1 h-4 w-4" />
-              Apostar
+              Bet
             </>
           )}
         </Button>
