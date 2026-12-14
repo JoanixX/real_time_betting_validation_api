@@ -7,36 +7,27 @@ use crate::handlers::ws::session::ws_session_loop;
 use actix_web::{web, HttpRequest, HttpResponse};
 use tokio::sync::mpsc;
 
-// ruta upgrade a websocket
 pub async fn ws_upgrade_handler(
     req: HttpRequest,
     body: web::Payload,
     manager: web::Data<ConnectionManager>,
-    // el uuid viene de path param para pruebas auth
     path: web::Path<String>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    // extrae id de ruta simulada
     let user_id_str = path.into_inner();
-    let user_uuid = match uuid::Uuid::parse_str(&user_id_str) {
+    let _user_uuid = match uuid::Uuid::parse_str(&user_id_str) {
         Ok(u) => u,
-        Err(_) => return Ok(HttpResponse::BadRequest().body("UUID Invalido")),
+        Err(_) => return Ok(HttpResponse::BadRequest().body("Invalid UUID")),
     };
-    let user_id = UserId(user_uuid);
+    // Public odds only. Key each socket independently of its client-supplied path.
+    let user_id = UserId(uuid::Uuid::new_v4());
     let (response, session, msg_stream) = actix_ws::handle(&req, body)?;
 
-    // buzón interno para la sesión
-    let (tx, rx) = mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::channel(128);
 
-    // se enlaza al manager global y retorna el guard que mantiene
-    //  la metrica de conexion viva
-    let manager_clone = manager.get_ref().clone(); // el manager envuelve un
-                                                   // arc sin costo
+    let manager_clone = manager.get_ref().clone();
     let _metrics_guard = manager_clone.add_client(user_id, tx);
 
-    // aquise aisla la tarea en el executor actix local (!send)
     actix_web::rt::spawn(async move {
-        // movemos el guard hacia adentro del future para que
-        // viva lo de la conexion
         let _active_connection_guard = _metrics_guard;
         ws_session_loop(user_id, session, msg_stream, manager_clone, rx).await;
     });
