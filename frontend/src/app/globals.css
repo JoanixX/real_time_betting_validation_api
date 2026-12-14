@@ -58,7 +58,7 @@
   }
 }
 
-/* animaciones de cambio de odds en tiempo real */
+/* Live odds transitions */
 @keyframes flash-green {
   0% {
     background-color: rgba(34, 197, 94, 0.3);
