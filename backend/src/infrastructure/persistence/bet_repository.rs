@@ -1,6 +1,3 @@
-// Se creó un adaptador secundario con implementación postgres
-// del puerto de apuestas
-
 use crate::domain::ports::BetRepository;
 use crate::domain::{Bet, BetId, DomainError, MatchId, Money, Odds, UserId};
 use async_trait::async_trait;
@@ -18,12 +15,10 @@ impl PostgresBetRepository {
     }
 }
 
-// Convertidor que antes estaba centralizado en el dominio (ahora está en infraestructura)
 fn map_sqlx_error(e: sqlx::Error) -> DomainError {
     match e {
         sqlx::Error::RowNotFound => DomainError::NotFound,
         sqlx::Error::Database(ref db_err) => {
-            // se usa el código 23505, que es para una unique_violation en postgres
             if db_err.code().is_some_and(|c| c == "23505") {
                 DomainError::Duplicate(db_err.message().to_string())
             } else {
@@ -40,11 +35,6 @@ impl BetRepository for PostgresBetRepository {
         let status_str = bet.status.as_str();
         let selection_str = bet.selection.as_str();
 
-        // en la bd actual, amount y odds se almacenan como f64 y
-        // en un escenario real ideal se enviarian enteros.
-        let amount_f64 = bet.amount.to_decimal();
-        let odds_f64 = bet.locked_odds.to_decimal();
-
         sqlx::query(
             r#"
             INSERT INTO bets (id, user_id, match_id, selection, amount, odds, status, created_at)
@@ -55,8 +45,8 @@ impl BetRepository for PostgresBetRepository {
         .bind(bet.user_id.0)
         .bind(bet.match_id.0)
         .bind(selection_str)
-        .bind(amount_f64)
-        .bind(odds_f64)
+        .bind(bet.amount.amount_cents)
+        .bind(i64::from(bet.locked_odds.value_thousandths))
         .bind(status_str)
         .bind(Utc::now())
         .execute(&self.pool)
@@ -78,38 +68,18 @@ impl BetRepository for PostgresBetRepository {
         .map_err(map_sqlx_error)?;
 
         if let Some(r) = row {
-            // Se mapean los numeric de postgres al pattern money y odds
-            // en un entorno sin compile-time query type-safe los numeric
-            // pueden venir como decimal u otro tipo.
-            // Extraer a string es la forma rudimentaria segura de mapear el numeric,
-            // y despues se refactorizaría con tipos decimal dedicados en infraestructura
-
-            // sqlx infiere tipos en el fetch
-            let amount_str: Option<String> = r.try_get("amount").unwrap_or(None);
-            let odds_str: Option<String> = r.try_get("odds").unwrap_or(None);
-
-            let amount = amount_str
-                .unwrap_or_else(|| "0.0".to_string())
-                .parse::<f64>()
-                .unwrap_or(0.0);
-            let odds = odds_str
-                .unwrap_or_else(|| "0.0".to_string())
-                .parse::<f64>()
-                .unwrap_or(0.0);
-
-            let id_uuid: Uuid = r.try_get("id").unwrap();
-            let user_uuid: Uuid = r.try_get("user_id").unwrap();
-            let match_uuid: Uuid = r.try_get("match_id").unwrap();
-            let status_str: Option<String> = r.try_get("status").unwrap_or(None);
-            let selection_str: String = r
-                .try_get("selection")
-                .unwrap_or_else(|_| "HomeWin".to_string());
-
+            let amount: i64 = r.try_get("amount").map_err(map_sqlx_error)?;
+            let odds: i64 = r.try_get("odds").map_err(map_sqlx_error)?;
+            let id_uuid: Uuid = r.try_get("id").map_err(map_sqlx_error)?;
+            let user_uuid: Uuid = r.try_get("user_id").map_err(map_sqlx_error)?;
+            let match_uuid: Uuid = r.try_get("match_id").map_err(map_sqlx_error)?;
+            let status_str: String = r.try_get("status").map_err(map_sqlx_error)?;
+            let selection_str: String = r.try_get("selection").map_err(map_sqlx_error)?;
             let selection = match selection_str.as_str() {
                 "HomeWin" => crate::domain::BetSelection::HomeWin,
                 "AwayWin" => crate::domain::BetSelection::AwayWin,
                 "Draw" => crate::domain::BetSelection::Draw,
-                _ => crate::domain::BetSelection::HomeWin,
+                _ => return Err(DomainError::Internal("Invalid selection".into())),
             };
 
             let mut bet = Bet::new(
@@ -117,15 +87,22 @@ impl BetRepository for PostgresBetRepository {
                 UserId::from(user_uuid),
                 MatchId::from(match_uuid),
                 selection,
-                Money::from_decimal(amount),
-                Odds::from_decimal(odds),
+                Money::new(amount),
+                Odds::new(
+                    odds.try_into()
+                        .map_err(|_| DomainError::Internal("Invalid odds".into()))?,
+                ),
             );
 
-            match status_str.as_deref() {
-                Some("ACCEPTED") => bet.accept(),
-                Some("REJECTED") => bet.reject(),
-                _ => {} // se mantiene en pending
-            }
+            use crate::domain::BetStatus;
+            bet.status = match status_str.as_str() {
+                "ACCEPTED" => BetStatus::Accepted,
+                "REJECTED" => BetStatus::Rejected,
+                "PENDING" => BetStatus::Pending,
+                "WON" => BetStatus::Won,
+                "LOST" => BetStatus::Lost,
+                _ => return Err(DomainError::Internal("Invalid status".into())),
+            };
 
             Ok(Some(bet))
         } else {
