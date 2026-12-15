@@ -15,14 +15,11 @@ async fn main() -> anyhow::Result<()> {
     );
     init_subscriber(subscriber);
 
-    // 2. cargar configuración desde yaml y variables de entorno
-    let configuration = get_configuration().expect("Falló la lectura de la configuración");
+    let configuration = get_configuration().expect("Failed to load configuration");
 
-    // 3. construir la app (pools de db, listeners, cache)
     let application = Application::build(configuration).await?;
 
-    // 4. Correr la Aplicación
-    tracing::info!("Iniciando aplicación en el puerto {}", application.port());
+    tracing::info!("Starting the application on port {}", application.port());
     application.run_until_stopped().await?;
 
     Ok(())

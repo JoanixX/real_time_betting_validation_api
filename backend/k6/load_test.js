@@ -1,21 +1,7 @@
 // Load profile for POST /bets.
 //
-// Two properties of the system make a naive load script produce numbers that
-// look fine but measure nothing:
-//
-//   1. `bets.user_id` has a foreign key to `users.id` (see
-//      migrations/202601302211_create_bets_table.sql). The HTTP path never
-//      touches Postgres, so a bet for a nonexistent user still returns 201,
-//      but the background persister's INSERT fails and never XACKs. The run
-//      would report green latency for a write-behind pipeline that is
-//      persisting nothing. So setup() registers real users first.
-//
-//   2. The Lua script initializes an unknown balance to 100_000_000 cents once
-//      and then DECRBYs it. A single shared user drains that balance mid-run
-//      and the API starts answering 402, which shows up as a failure-rate
-//      breach rather than as the capacity signal it actually is. So the load
-//      is spread across a pool of users.
-//
+// Local mode seeds the match and funds each registered account.
+// Spread load across real sessions so no individual account drains.
 // Usage:
 //   k6 run load_test.js
 //   BASE_URL=http://localhost:8000 USER_POOL=20 k6 run load_test.js
@@ -31,9 +17,7 @@ const BASE_URL = __ENV.BASE_URL || 'http://localhost:8000';
 // single user drains it during the run.
 const USER_POOL = parseInt(__ENV.USER_POOL || '20', 10);
 
-// Fixed match so every request exercises the same odds key. The first request
-// initializes the key to these odds; every later request takes the
-// odds-match branch of the Lua script rather than the initialization branch.
+// Override only with another pre-priced match.
 const MATCH_ID = __ENV.MATCH_ID || '123e4567-e89b-12d3-a456-426614174000';
 const ODDS = 1.85;
 const STAKE = 10.5;
@@ -79,7 +63,7 @@ export function setup() {
     });
 
     if (res.status === 200) {
-      users.push(JSON.parse(res.body).user_id);
+      users.push(JSON.parse(res.body));
     } else {
       console.error(`setup: register failed (${res.status}): ${res.body}`);
     }
@@ -96,10 +80,10 @@ export function setup() {
 }
 
 export default function (data) {
-  const userId = data.users[__VU % data.users.length];
+  const user = data.users[__VU % data.users.length];
 
   const payload = JSON.stringify({
-    user_id: userId,
+    user_id: user.user_id,
     match_id: MATCH_ID,
     selection: 'HomeWin',
     amount: STAKE,
@@ -107,7 +91,7 @@ export default function (data) {
   });
 
   const res = http.post(`${BASE_URL}/bets`, payload, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.token },
   });
 
   check(res, {
@@ -124,6 +108,8 @@ export default function (data) {
 // stdout digest. The formatter is written inline rather than pulled from
 // jslib.k6.io so the script stays runnable without network access at run time.
 export function handleSummary(data) {
+  // setup_data contains live bearer tokens. Never export it with the metrics.
+  delete data.setup_data;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const d = data.metrics.http_req_duration ? data.metrics.http_req_duration.values : {};
   const failed = data.metrics.http_req_failed ? data.metrics.http_req_failed.values : {};

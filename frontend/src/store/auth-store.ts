@@ -5,17 +5,16 @@ import { persist } from 'zustand/middleware';
 import type { AuthResponse } from '@/types/domain';
 
 interface AuthState {
-  // Estado
   user_id: string | null;
   name: string | null;
   token: string | null;
   isAuthenticated: boolean;
 
-  // Acciones
   login: (response: AuthResponse & { token: string }) => void;
   logout: () => void;
 }
 
+// The server still validates the persisted token on each account request.
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
@@ -41,7 +40,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'auth-storage', // nombre del item en el storage (debe ser unico)
+      name: 'auth-storage',
     }
   )
 );

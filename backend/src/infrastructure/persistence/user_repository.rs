@@ -1,6 +1,3 @@
-// Se creó un adaptador secundario con implementación postgres
-// del puerto de usuarios
-
 use crate::domain::ports::{UserRecord, UserRepository};
 use crate::domain::DomainError;
 use async_trait::async_trait;
@@ -9,22 +6,24 @@ use sqlx::PgPool;
 
 pub struct PostgresUserRepository {
     pool: PgPool,
+    initial_balance: i64,
 }
 
 impl PostgresUserRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, initial_balance: i64) -> Self {
+        Self {
+            pool,
+            initial_balance,
+        }
     }
 }
 
-// Convertidor que antes estaba centralizado en el dominio (ahora está en infraestructura)
 fn map_sqlx_error(e: sqlx::Error) -> DomainError {
     match e {
         sqlx::Error::RowNotFound => DomainError::NotFound,
         sqlx::Error::Database(ref db_err) => {
-            // se usa el código 23505, que es para una unique_violation en postgres
             if db_err.code().is_some_and(|c| c == "23505") {
-                DomainError::Duplicate(db_err.message().to_string())
+                DomainError::Duplicate("Email already registered".into())
             } else {
                 DomainError::Internal(e.to_string())
             }
@@ -44,8 +43,8 @@ impl UserRepository for PostgresUserRepository {
     ) -> Result<(), DomainError> {
         sqlx::query(
             r#"
-            INSERT INTO users (id, email, password_hash, name, created_at)
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO users (id, email, password_hash, name, created_at, balance)
+            VALUES ($1, $2, $3, $4, $5, $6)
             "#,
         )
         .bind(id.0)
@@ -53,6 +52,7 @@ impl UserRepository for PostgresUserRepository {
         .bind(password_hash)
         .bind(name)
         .bind(Utc::now())
+        .bind(self.initial_balance)
         .execute(&self.pool)
         .await
         .map_err(map_sqlx_error)?;

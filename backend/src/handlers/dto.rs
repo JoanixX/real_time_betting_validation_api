@@ -1,12 +1,10 @@
-// dtos de los adaptadores primarios http
-// los tipos creados en esta capa pertenecen a la capa de handlers, no al dominio
-
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-// Request para validar o colocar una apuesta
 #[derive(Debug, Deserialize)]
 pub struct ValidateBetRequest {
+    /// Reuse this per-user key when retrying the same ticket.
+    pub request_id: Option<Uuid>,
     pub user_id: Uuid,
     pub match_id: Uuid,
     pub selection: String,
@@ -14,7 +12,6 @@ pub struct ValidateBetRequest {
     pub odds: f64,
 }
 
-// Respuesta de apuesta colocada
 #[derive(Debug, Serialize)]
 pub struct PlaceBetResponse {
     pub bet_id: Uuid,
@@ -26,7 +23,6 @@ pub struct PlaceBetResponse {
     pub status: String,
 }
 
-// Request de registro
 #[derive(Debug, Deserialize)]
 pub struct CreateUserRequest {
     pub email: String,
@@ -34,7 +30,6 @@ pub struct CreateUserRequest {
     pub name: String,
 }
 
-// Request de login
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
     pub email: String,

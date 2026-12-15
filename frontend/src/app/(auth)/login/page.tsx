@@ -1,8 +1,5 @@
-// Placeholder que se va a implementar después
-export default function LoginPage() {
-  return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1 className="text-2xl font-semibold">Login — Fase 2</h1>
-    </main>
-  );
+import { AuthForm } from '@/components/auth-form';
+
+export default function Page() {
+  return <AuthForm mode="login" />;
 }

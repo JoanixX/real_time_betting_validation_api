@@ -2,11 +2,8 @@
 
 import { create } from 'zustand';
 
-// todo el estado financiero se maneja en centavos enteros (i64 en el backend)
-// la conversion a dolares y el formateo visual se delega a la capa de presentacion
-
+// All balance adjustments use integer cents.
 interface BalanceState {
-  // saldo en centavos (es entero, nunca float)
   balance: number;
 
   setBalance: (amountCents: number) => void;

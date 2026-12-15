@@ -1,13 +1,9 @@
-// lógica pura de validación de apuestas
-// esto encapsula todas las reglas de negocio del dominio
-
 use super::errors::DomainError;
 use super::models::{Bet, MatchStatus, SportMatch};
 use super::money::Money;
 
+/// Reference rules for a snapshot. Redis checks live state during placement.
 pub trait BetValidationPolicy: Send + Sync {
-    // aqui se valida si una apuesta puede ser aceptada de
-    // acuerdo a las reglas del dominio
     fn validate(
         &self,
         bet: &Bet,
@@ -16,7 +12,6 @@ pub trait BetValidationPolicy: Send + Sync {
     ) -> Result<(), DomainError>;
 }
 
-// implementación estandar de las reglas de negocio
 pub struct StandardBetValidationPolicy;
 
 impl StandardBetValidationPolicy {
@@ -24,7 +19,6 @@ impl StandardBetValidationPolicy {
         Self
     }
 
-    // el partido debe estar activo
     fn check_match_active(&self, sport_match: &SportMatch) -> Result<(), DomainError> {
         if sport_match.status != MatchStatus::InPlay {
             return Err(DomainError::MatchNotActive {
@@ -35,7 +29,6 @@ impl StandardBetValidationPolicy {
         Ok(())
     }
 
-    // el usuario debe tener saldo suficiente
     fn check_sufficient_funds(
         &self,
         bet_amount: &Money,
@@ -43,7 +36,7 @@ impl StandardBetValidationPolicy {
     ) -> Result<(), DomainError> {
         if !bet_amount.is_positive() {
             return Err(DomainError::InvalidAmount(
-                "El monto de la apuesta debe ser mayor a cero".to_string(),
+                "The stake must be positive".to_string(),
             ));
         }
 
@@ -56,7 +49,6 @@ impl StandardBetValidationPolicy {
         Ok(())
     }
 
-    // las odds solicitadas deben coincidir exactamente con las actuales del partido
     fn check_odds_match(
         &self,
         requested_odds: &super::models::Odds,
@@ -85,15 +77,10 @@ impl BetValidationPolicy for StandardBetValidationPolicy {
         match_info: &SportMatch,
         user_balance: &Money,
     ) -> Result<(), DomainError> {
-        // ejecutar las validaciones en orden de precedencia
-
-        // 1. validar que el monto sea valido y haya fondos
         self.check_sufficient_funds(&bet.amount, user_balance)?;
 
-        // 2. validar que el partido este aceptando apuestas
         self.check_match_active(match_info)?;
 
-        // 3. validar que las odds no hayan cambiado (volatilidad)
         self.check_odds_match(&bet.locked_odds, &match_info.current_odds)?;
 
         Ok(())
@@ -125,7 +112,7 @@ mod tests {
             match_id,
             BetSelection::HomeWin,
             bet_amount,
-            current_odds, // coincide con las actuales
+            current_odds,
         );
 
         (bet, sport_match, user_balance)
@@ -144,12 +131,10 @@ mod tests {
         let policy = StandardBetValidationPolicy::new();
         let (mut bet, match_info, balance) = setup_valid_bet_scenario();
 
-        // Monto cero
         bet.amount = Money::new(0);
         let result = policy.validate(&bet, &match_info, &balance);
         assert!(matches!(result, Err(DomainError::InvalidAmount(_))));
 
-        // Monto negativo
         bet.amount = Money::new(-100);
         let result = policy.validate(&bet, &match_info, &balance);
         assert!(matches!(result, Err(DomainError::InvalidAmount(_))));
@@ -160,7 +145,6 @@ mod tests {
         let policy = StandardBetValidationPolicy::new();
         let (bet, match_info, _) = setup_valid_bet_scenario();
 
-        // Saldo menor a la apuesta (apuesta 1000, saldo 500)
         let balance = Money::new(500);
 
         let result = policy.validate(&bet, &match_info, &balance);
@@ -173,7 +157,7 @@ mod tests {
                 assert_eq!(available.amount_cents, 500);
                 assert_eq!(required.amount_cents, 1000);
             }
-            _ => panic!("se esperaba InsufficientFunds"),
+            _ => panic!("Expected InsufficientFunds"),
         }
     }
 
@@ -200,7 +184,6 @@ mod tests {
         let policy = StandardBetValidationPolicy::new();
         let (mut bet, match_info, balance) = setup_valid_bet_scenario();
 
-        // las odds de la apuesta ya no coinciden con las del partido
         bet.locked_odds = Odds::new(2600); // 2.60 != 2.50
 
         let result = policy.validate(&bet, &match_info, &balance);
@@ -210,7 +193,7 @@ mod tests {
                 assert_eq!(requested.value_thousandths, 2600);
                 assert_eq!(current.value_thousandths, 2500);
             }
-            _ => panic!("Se esperaba OddsChanged"),
+            _ => panic!("Expected OddsChanged"),
         }
     }
 }

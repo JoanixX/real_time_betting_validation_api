@@ -1,13 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // build autocontenido para docker/deploy sin node_modules
-  output: 'standalone',
   images: {
     remotePatterns: [],
     formats: ['image/avif', 'image/webp'],
   },
   experimental: {
-    // tree-shaking más agresivo para estas librerías
+    // Keep imports granular for frequently used libraries.
     optimizePackageImports: ['@tanstack/react-query', 'zustand', 'lucide-react'],
   },
 };

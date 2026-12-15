@@ -1,37 +1,35 @@
 'use client';
 
 import { Badge } from '@/components/ui/badge';
-import { useSocket } from '@/hooks/use-socket';
+import type { ConnectionState } from '@/lib/socket';
 import { cn } from '@/lib/utils';
 import { Wifi, WifiOff, RefreshCw } from 'lucide-react';
 
-// badge que muestra el estado de conexión WebSocket en tiempo real
-export function ConnectionStatus() {
-  const { connectionState } = useSocket({ autoConnect: false });
+export function ConnectionStatus({ connectionState }: { connectionState: ConnectionState }) {
 
   const config = {
     connected: {
       variant: 'default' as const,
       icon: Wifi,
-      label: 'Conectado',
+      label: 'Connected',
       className: 'bg-green-600 hover:bg-green-600',
     },
     connecting: {
       variant: 'secondary' as const,
       icon: RefreshCw,
-      label: 'Conectando...',
+      label: 'Connecting...',
       className: 'animate-pulse',
     },
     reconnecting: {
       variant: 'secondary' as const,
       icon: RefreshCw,
-      label: 'Reconectando...',
+      label: 'Reconnecting...',
       className: 'animate-pulse',
     },
     disconnected: {
       variant: 'destructive' as const,
       icon: WifiOff,
-      label: 'Desconectado',
+      label: 'Disconnected',
       className: '',
     },
   };

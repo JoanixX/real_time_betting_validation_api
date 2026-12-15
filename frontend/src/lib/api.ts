@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/auth-store';
 import axios from 'axios';
 import { API_BASE_URL, ENDPOINTS } from './constants';
 import type {
@@ -12,7 +13,6 @@ import type {
   Match,
 } from '@/types/domain';
 
-// cliente axios preconfigurado con baseURL y timeout
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 10_000,
@@ -21,10 +21,9 @@ const api = axios.create({
   },
 });
 
-// interceptor para inyectar token de auth si existe
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('auth_token');
+    const token = useAuthStore.getState().token;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -44,19 +43,16 @@ export async function checkHealth(): Promise<boolean> {
 
 // Active matches snapshot
 export async function fetchActiveMatches(): Promise<Match[]> {
-  // hacemos una especie de simulacion temporal de 500ms
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve([
-        { id: 'match-1', home_team: 'Real Madrid', away_team: 'Barcelona', status: 'InPlay', odds: 1.85 },
-        { id: 'match-2', home_team: 'Manchester City', away_team: 'Arsenal', status: 'InPlay', odds: 2.1 },
-        { id: 'match-3', home_team: 'Bayern Munich', away_team: 'Dortmund', status: 'NotStarted', odds: 1.5 },
-      ]);
-    }, 500);
-  });
+  return (await api.get<Match[]>('/matches')).data;
 }
 
-// Apuestas
+export function errorMessage(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    return err.response?.data?.message || err.response?.data?.error || 'Could not complete the request';
+  }
+  return 'Unexpected error';
+}
+
 export async function validateBet(data: ValidateBetRequest): Promise<ValidateBetResponse> {
   const { data: result } = await api.post<ValidateBetResponse>(ENDPOINTS.BETS, data);
   return result;
@@ -67,7 +63,6 @@ export async function placeBet(data: ValidateBetRequest): Promise<PlaceBetRespon
   return result;
 }
 
-// historial (data fría, cacheada por tanstack query)
 export async function fetchBetHistory(userId: string): Promise<BetHistoryEntry[]> {
   const { data } = await api.get<BetHistoryEntry[]>(`${ENDPOINTS.BETS}/history`, {
     params: { user_id: userId },
@@ -86,7 +81,6 @@ export async function loginUser(data: LoginRequest): Promise<AuthResponse> {
   return result;
 }
 
-// perfil (data fría, staletime: infinito)
 export async function fetchCurrentUser(): Promise<User> {
   const { data } = await api.get<User>('/users/me');
   return data;

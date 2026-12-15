@@ -3,11 +3,12 @@
 import { create } from 'zustand';
 
 export interface BetSelection {
+  requestId: string;
   matchId: string;
   homeTeam: string;
   awayTeam: string;
-  odds: number; // odds al momento de seleccionar
-  amount: number; // monto apostado
+  odds: number; // price at selection time
+  amount: number; // stake
 }
 
 interface SelectionsState {
@@ -19,7 +20,6 @@ interface SelectionsState {
   updateAmount: (amount: number) => void;
   setSubmitting: (isSubmitting: boolean) => void;
 
-  // Actualizar odds (cuando cambia en real-time y el usuario aun no envio)
   syncOdds: (matchId: string, odds: number) => void;
 }
 
@@ -33,7 +33,7 @@ export const useSelectionsStore = create<SelectionsState>((set) => ({
 
   updateAmount: (amount) =>
     set((state) => ({
-      selection: state.selection ? { ...state.selection, amount } : null,
+      selection: state.selection ? { ...state.selection, amount, requestId: crypto.randomUUID() } : null,
     })),
 
   setSubmitting: (isSubmitting) => set({ isSubmitting }),

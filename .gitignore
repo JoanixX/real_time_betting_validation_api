@@ -1,30 +1,30 @@
-# Archivos generados por Rust
+# Rust build artifacts
 **/target/
 
-# Archivos de respaldo
+# Backups
 **/*.rs.bk
 *.swp
 
-# migraciones sql
+# Local database configuration
 docker-compose.prod.yml
 
-# secretos y variables de entorno
+# Secrets and environment variables
 .env
 .env.local
 .env.production
 .env.*.local
 .env.*.production
 
-# sí versionamos la plantilla pública
+# Track the public template
 !.env.example
 
-# Configuración del editor
+# Editor settings
 .idea
 .vscode
 *.iml
 *.iws
 
-# Archivos del SO
+# Operating system files
 .DS_Store
 Thumbs.db
 
@@ -32,13 +32,47 @@ Thumbs.db
 **/node_modules/
 
 # private working notes
-Instrucciones.md
+/Instructions.md
+/Instr*nes.md
 
 # secret generator script (contains sensitive logic)
 scripts/generate_secrets.py
 
-# manejador de errores
+# Local diagnostics
 backend/errors.txt
 backend/test_errors.txt
 backend/check_output.txt
 backend/test_logs.txt
+
+# Personal development tools and local instructions
+.agents/
+.agents.md
+.agents.local.md
+.agentskills/
+.agentrules
+AGENTS.md
+AGENTS.override.md
+AGENTS.local.md
+SKILL.md
+.skills/
+skills/
+.codex/
+.codex.md
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.cursor/
+.cursorrules
+.github/copilot-instructions.md
+.github/instructions/
+.github/agents/
+.github/prompts/
+.github/skills/
+.copilot/
+.gemini/
+GEMINI.md
+.windsurf/
+.windsurfrules
+.aider*
+.continue/
+.ai/

@@ -8,3 +8,4 @@ pub use auth::*;
 pub use betting::*;
 pub use health_check::*;
 pub use ws::*;
+pub mod account;

@@ -1,13 +1,7 @@
-// job de reconciliacion de balances entre postgres y
-// redis que es el cache caliente
-// para recorrer todos los registros se usa el keyset pagination
-// y para consultar redis sin tantos viajes se usa el mget/pipeline
-
-use deadpool_redis::redis::AsyncCommands;
 use deadpool_redis::Pool as RedisPool;
 use sqlx::PgPool;
 use tokio_cron_scheduler::{Job, JobScheduler};
-use tracing::{error, info, warn};
+use tracing::{error, info};
 use uuid::Uuid;
 
 const BATCH_SIZE: i64 = 1000;
@@ -27,9 +21,9 @@ pub async fn start_reconciliation_scheduler(
         let redis_pool = rp.clone();
         let db_pool = dp.clone();
         Box::pin(async move {
-            info!("Iniciando job de reconciliación de balances...");
+            info!("Starting balance reconciliation");
             if let Err(e) = run_reconciliation(&redis_pool, &db_pool).await {
-                error!("Error en el job de reconciliación: {:?}", e);
+                error!("Balance reconciliation failed: {:?}", e);
             }
         })
     })?;
@@ -37,108 +31,63 @@ pub async fn start_reconciliation_scheduler(
     sched.add(job).await?;
     sched.start().await?;
 
-    info!(
-        "Scheduler de reconciliación iniciado con cron: {}",
-        cron_expression
-    );
+    info!("Scheduled balance reconciliation using {}", cron_expression);
     Ok(sched)
 }
 
-async fn run_reconciliation(redis_pool: &RedisPool, db_pool: &PgPool) -> Result<(), anyhow::Error> {
-    let mut redis_conn = redis_pool.get().await?;
-    let mut last_id = Uuid::nil();
-    let mut total_checked: u64 = 0;
-    let mut total_fixed: u64 = 0;
-
-    loop {
-        // keyset pagination: evita el offset que es o(n) en postgres
-        use sqlx::Row;
-        let rows = sqlx::query(
-            r#"
-            SELECT id, balance 
-            FROM users 
-            WHERE id > $1 
-            ORDER BY id ASC 
-            LIMIT $2
-            "#,
-        )
-        .bind(last_id)
-        .bind(BATCH_SIZE)
-        .fetch_all(db_pool)
-        .await?;
-
-        if rows.is_empty() {
-            break;
-        }
-
-        let mut user_ids: Vec<Uuid> = Vec::with_capacity(rows.len());
-        let mut db_balances: Vec<i64> = Vec::with_capacity(rows.len());
-
-        for row in &rows {
-            let uid: Uuid = row.try_get("id")?;
-            let balance: i64 = row.try_get("balance")?;
-            user_ids.push(uid);
-            db_balances.push(balance);
-        }
-
-        last_id = *user_ids.last().unwrap();
-
-        // construimos las claves de redis para el mget
-        let redis_keys: Vec<String> = user_ids
-            .iter()
-            .map(|uid| format!("user:{uid}:balance"))
-            .collect();
-
-        // el mget hace un solo viaje para hacer las n consultas a redis
-        let redis_values: Vec<Option<i64>> = redis_conn.get(&redis_keys[..]).await?;
-
-        // comparamos y corregimos discrepancias con un pipeline
-        let mut pipe = deadpool_redis::redis::pipe();
-        let mut pipe_has_commands = false;
-
-        for (i, redis_val) in redis_values.iter().enumerate() {
-            let db_balance = db_balances[i];
-            let user_id = user_ids[i];
-
-            if let Some(redis_balance) = redis_val {
-                if *redis_balance != db_balance {
-                    error!(
-                        "DISCREPANCIA DETECTADA: user_id={}, balance_db={}, balance_redis={}. Sobreescribiendo Redis.",
-                        user_id, db_balance, redis_balance
-                    );
-                    pipe.set(&redis_keys[i], db_balance).ignore();
-                    pipe_has_commands = true;
-                    total_fixed += 1;
-                }
-            }
-        }
-        // ejecutamos el pipeline solo si hay correcciones
-        if pipe_has_commands {
-            let pipe_res: deadpool_redis::redis::RedisResult<()> =
-                pipe.query_async(&mut *redis_conn).await;
-            if let Err(e) = pipe_res {
-                error!("Fallo al ejecutar pipeline de corrección en Redis: {:?}", e);
-            }
-        }
-        total_checked += user_ids.len() as u64;
-
-        // si el lote fue menor al batch size, ya no hay mas paginas
-        if (rows.len() as i64) < BATCH_SIZE {
-            break;
-        }
+// Hold a share lock until Redis has checked the pending set. Otherwise a debit
+// could commit and be acknowledged between our SELECT and a stale SET.
+pub async fn sync_balances(pool: &RedisPool, db: &PgPool, ids: &[Uuid]) -> anyhow::Result<()> {
+    if ids.is_empty() {
+        return Ok(());
     }
-
-    if total_fixed > 0 {
-        warn!(
-            "Reconciliación completada: {} usuarios verificados, {} discrepancias corregidas",
-            total_checked, total_fixed
-        );
-    } else {
-        info!(
-            "Reconciliación completada: {} usuarios verificados, sin discrepancias",
-            total_checked
-        );
+    let mut conn = pool.get().await?;
+    let mut tx = db.begin().await?;
+    let rows = sqlx::query_as::<_, (Uuid, i64)>(
+        "SELECT id,balance FROM users WHERE id=ANY($1) ORDER BY id FOR SHARE",
+    )
+    .bind(ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut pipe = redis::pipe();
+    for (user, balance) in rows {
+        pipe.cmd("EVAL")
+            .arg(
+                r#"
+            if redis.call('SCARD',KEYS[1]) == 0 and redis.call('GET',KEYS[2]) ~= ARGV[1] then
+                redis.call('SET',KEYS[2],ARGV[1])
+            end
+            return 1
+        "#,
+            )
+            .arg(2)
+            .arg(format!("user:{user}:pending"))
+            .arg(format!("user:{user}:balance"))
+            .arg(balance)
+            .ignore();
     }
-
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        pipe.query_async::<()>(&mut *conn),
+    )
+    .await??;
+    tx.commit().await?;
     Ok(())
+}
+
+pub async fn run_reconciliation(pool: &RedisPool, db: &PgPool) -> anyhow::Result<()> {
+    let mut last = Uuid::nil();
+    loop {
+        let ids =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id>$1 ORDER BY id LIMIT $2")
+                .bind(last)
+                .bind(BATCH_SIZE)
+                .fetch_all(db)
+                .await?;
+        sync_balances(pool, db, &ids).await?;
+        if ids.len() < BATCH_SIZE as usize {
+            return Ok(());
+        }
+        last = ids[ids.len() - 1];
+    }
 }

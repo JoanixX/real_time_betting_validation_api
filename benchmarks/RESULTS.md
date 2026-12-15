@@ -4,7 +4,27 @@ Numbers below come from actual runs whose k6 JSON exports are committed under
 `backend/k6/results/`. Do not add a row here that is not backed by one of those
 files. See `HOWTO.md` for the procedure.
 
-## Runs
+## Correctness under load, 2026-12-14
+
+Two 120-second k6 2.4.0 runs used `PEAK_VUS=40 USER_POOL=5 SLEEP=0.1`.
+Rust 1.100.1 ran a debug build with debug symbols disabled, local mode,
+warning-level logs and minute reconciliation. The API, browser test, generator
+and Compose datastores shared a four-CPU quota. Both runs included a browser
+registration and login during load. The summaries omit credential-bearing
+setup data. Latency includes the five registration requests per run.
+
+| Run | Bet checks passed / attempted | SQL tickets | p50 ms | p95 ms | p99 ms | HTTP errors |
+|---|---:|---:|---:|---:|---:|---:|
+| [Before moving Argon2 off HTTP workers](../backend/k6/results/load_test_2026-12-14T23-12-47-785Z.json) | 19,920 / 19,922 | 19,920 | 7.26 | 27.22 | 63.46 | 2 |
+| [After the change](../backend/k6/results/load_test_2026-12-14T23-14-55-297Z.json) | 19,721 / 19,721 | 19,721 | 7.09 | 33.57 | 91.48 | 0 |
+
+The first run logged Redis timeouts during browser registration. The repeat
+had zero errors and higher tail latency. These observations do not isolate
+causation or establish capacity. Final group lag and pending counts were zero.
+SQL counts were grouped by the timestamp embedded in each load user's email.
+All ten balances matched Redis and the opening amount less recorded stakes.
+
+## Historical runs before the accounting changes
 
 Both rows are the same build and the same machine, 2026-08-23. The difference is
 the offered load: the first run keeps the script's 0.1s think time, the second

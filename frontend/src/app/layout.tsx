@@ -1,25 +1,23 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { QueryProvider } from '@/components/providers';
 import { Toaster } from '@/components/ui/sonner';
 
-const inter = Inter({ subsets: ['latin'] });
+const inter = localFont({ src: './fonts/GeistVF.woff' });
 
 export const metadata: Metadata = {
-  title: 'Motor de Validación de Apuestas',
-  description: 'Cliente de demostración para el motor de validación de apuestas en Rust: cuotas en vivo por WebSocket y apuestas vía REST.',
+  title: 'Bet validation engine',
+  description: 'Demo of the Rust bet validation engine with live WebSocket odds and REST submissions.',
 };
 
-// root layout — Server Component
-// envuelve toda la app con el provider de TanStack Query
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es">
+    <html lang="en">
       <body className={inter.className}>
         <QueryProvider>
           {children}

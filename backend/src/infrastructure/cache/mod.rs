@@ -1,18 +1,15 @@
-// Se creó un adaptador secundario con implementación redis/upstash del puerto CachePort
-// soporta redis tcp local y upstash rest (producción serverless)
-
 use crate::config::RedisSettings;
 use crate::domain::ports::CachePort;
 use crate::domain::DomainError;
 use async_trait::async_trait;
-use redis::{AsyncCommands, Client};
+use redis::AsyncCommands;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use secrecy::ExposeSecret;
 use serde::Deserialize;
 
 #[derive(Clone)]
 pub enum RedisCacheAdapter {
-    Tcp(Client),
+    Tcp(deadpool_redis::Pool),
     Rest {
         url: String,
         token: String,
@@ -21,7 +18,7 @@ pub enum RedisCacheAdapter {
 }
 
 impl RedisCacheAdapter {
-    pub fn build(settings: &RedisSettings) -> Self {
+    pub fn build(settings: &RedisSettings, pool: deadpool_redis::Pool) -> Self {
         if settings.use_upstash() {
             let url = settings.upstash_redis_rest_url.as_ref().unwrap().clone();
             let token = settings
@@ -30,14 +27,14 @@ impl RedisCacheAdapter {
                 .unwrap()
                 .expose_secret()
                 .clone();
-            let client = reqwest::Client::new();
-            tracing::info!("Se usa el cliente de Upstash Redis rest");
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_millis(500))
+                .build()
+                .expect("HTTP client");
+            tracing::info!("Using the Upstash Redis REST client");
             RedisCacheAdapter::Rest { url, token, client }
         } else {
-            let client = Client::open(settings.connection_string())
-                .expect("Fallo al crearse el Redis TCP client");
-            tracing::info!("Se usa el cliente de Redis TCP local");
-            RedisCacheAdapter::Tcp(client)
+            RedisCacheAdapter::Tcp(pool)
         }
     }
 }
@@ -48,7 +45,7 @@ impl CachePort for RedisCacheAdapter {
         match self {
             RedisCacheAdapter::Tcp(client) => {
                 let mut conn = client
-                    .get_async_connection()
+                    .get()
                     .await
                     .map_err(|e| DomainError::Internal(e.to_string()))?;
                 conn.set_ex::<_, _, ()>(key, value, expire_secs as u64)
@@ -79,9 +76,7 @@ impl CachePort for RedisCacheAdapter {
                         .text()
                         .await
                         .map_err(|e| DomainError::Internal(e.to_string()))?;
-                    Err(DomainError::Internal(format!(
-                        "Error en Upstash: {err_text}"
-                    )))
+                    Err(DomainError::Internal(format!("Upstash error: {err_text}")))
                 }
             }
         }
@@ -91,7 +86,7 @@ impl CachePort for RedisCacheAdapter {
         match self {
             RedisCacheAdapter::Tcp(client) => {
                 let mut conn = client
-                    .get_async_connection()
+                    .get()
                     .await
                     .map_err(|e| DomainError::Internal(e.to_string()))?;
                 let val: Option<String> = conn
@@ -132,9 +127,7 @@ impl CachePort for RedisCacheAdapter {
                         .text()
                         .await
                         .map_err(|e| DomainError::Internal(e.to_string()))?;
-                    Err(DomainError::Internal(format!(
-                        "Error en Upstash: {err_text}"
-                    )))
+                    Err(DomainError::Internal(format!("Upstash error: {err_text}")))
                 }
             }
         }

@@ -1,6 +1,3 @@
-// Login de usuario
-// verifica credenciales usando puertos, sin conocer argon2 ni postgres
-
 use crate::domain::ports::{PasswordHasher, UserRepository};
 use crate::domain::DomainError;
 use std::sync::Arc;
@@ -23,20 +20,21 @@ impl LoginUserUseCase {
     }
 
     pub async fn execute(&self, email: &str, password: &str) -> Result<LoginResult, DomainError> {
-        // buscar usuario vía puerto
         let user = self
             .user_repo
             .find_by_email(email)
             .await?
             .ok_or(DomainError::AuthenticationFailed)?;
 
-        // verificar contraseña vía puerto
-        let is_valid = self.hasher.verify(password, &user.password_hash)?;
+        let hasher = self.hasher.clone();
+        let password = password.to_owned();
+        let is_valid =
+            super::password_task(move || hasher.verify(&password, &user.password_hash)).await?;
         if !is_valid {
             return Err(DomainError::AuthenticationFailed);
         }
 
-        tracing::info!(user_id = %user.id, "Login exitoso");
+        tracing::info!(user_id = %user.id, "Sign-in successful");
 
         Ok(LoginResult {
             user_id: user.id,

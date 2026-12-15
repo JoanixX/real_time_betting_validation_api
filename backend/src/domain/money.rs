@@ -1,10 +1,8 @@
-// patrón money para representar montos exactos y evitar problemas
-// de precisión con f64. almacena el monto internamente en centavos.
-
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, Sub};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// Signed integer cents. Validate positive stakes before placing a bet.
 pub struct Money {
     pub amount_cents: i64,
 }
@@ -14,14 +12,12 @@ impl Money {
         Self { amount_cents }
     }
 
-    // convierte un f64 a Money de forma segura
     pub fn from_decimal(amount: f64) -> Self {
         Self {
             amount_cents: (amount * 100.0).round() as i64,
         }
     }
 
-    // convierte Money a f64 (solo para presentation/dto)
     pub fn to_decimal(&self) -> f64 {
         self.amount_cents as f64 / 100.0
     }
@@ -74,7 +70,7 @@ mod tests {
         let m = Money::from_decimal(10.50);
         assert_eq!(m.amount_cents, 1050);
 
-        let m2 = Money::from_decimal(10.509); // redondea correctamente
+        let m2 = Money::from_decimal(10.509);
         assert_eq!(m2.amount_cents, 1051);
     }
 
@@ -97,7 +93,6 @@ mod tests {
         let m2 = Money::new(100);
         assert_eq!(m1 - m2, Money::new(100));
 
-        // Permite negativos para lógica contable temporal
         let m3 = Money::new(50);
         assert_eq!(m3 - m2, Money::new(-50));
     }

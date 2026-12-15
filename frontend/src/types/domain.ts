@@ -1,7 +1,5 @@
-// refleja backend/src/domain/models.rs
 import { BET_STATUS, BET_SELECTION, MATCH_STATUS, WS_EVENTS } from '@/lib/constants';
 
-// Apuestas
 export interface BetTicket {
   user_id: string;
   match_id: string;
@@ -14,6 +12,7 @@ export type BetStatus = typeof BET_STATUS[keyof typeof BET_STATUS];
 export type BetSelection = typeof BET_SELECTION[keyof typeof BET_SELECTION];
 
 export interface ValidateBetRequest {
+  request_id?: string;
   user_id: string;
   match_id: string;
   selection: string;
@@ -23,7 +22,6 @@ export interface ValidateBetRequest {
 
 export type ValidateBetResponse = BetTicket;
 
-// guardamos el historial de apuestas (REST)
 export interface BetHistoryEntry {
   bet_id: string;
   user_id: string;
@@ -31,21 +29,20 @@ export interface BetHistoryEntry {
   home_team: string;
   away_team: string;
   selection: BetSelection;
-  amount: number;   // centavos (integer)
-  odds: number;     // milésimas (integer)
+  amount: number;   // integer cents
+  odds: number;     // integer thousandths
   status: BetStatus;
   created_at: string; // ISO 8601
 }
 
-// respuesta al colocar apuesta (REST)
 export interface PlaceBetResponse {
   bet_id: string;
   selection: BetSelection;
   status: BetStatus;
 }
 
-// Usuarios
 export interface User {
+  balance_cents: number;
   id: string;
   email: string;
   name: string;
@@ -64,12 +61,12 @@ export interface LoginRequest {
 }
 
 export interface AuthResponse {
-  status: 'created' | 'authenticated';
+  token: string;
+  status: 'Created' | 'Authenticated';
   user_id: string;
   name?: string;
 }
 
-// Sistema
 export interface HealthCheckResponse {
   status: 'ok';
 }
@@ -81,14 +78,12 @@ export interface ActivityLogEntry {
   status?: BetStatus;
 }
 
-// Eventos de Websocket
 export type WSEventType =
   | typeof WS_EVENTS.BET_ACCEPTED
   | typeof WS_EVENTS.BET_REJECTED
   | typeof WS_EVENTS.ODDS_UPDATED
   | typeof WS_EVENTS.MATCH_STATUS_CHANGED;
 
-// Payload compartido de eventos de apuesta
 export interface BetEventPayload {
   bet_id: string;
   user_id: string;
@@ -124,7 +119,7 @@ export interface Match {
   home_team: string;
   away_team: string;
   status: MatchStatus;
-  odds: number; // odds iniciales
+  odds: number; // initial decimal price
 }
 
 export interface WSMatchStatusEvent {
@@ -137,7 +132,6 @@ export interface WSMatchStatusEvent {
 
 export type WSEvent = WSBetAcceptedEvent | WSBetRejectedEvent | WSOddsUpdate | WSMatchStatusEvent;
 
-// mapa de evento que va a ser el payload para tipado estricto del event emitter
 export interface WSEventPayloadMap {
   [WS_EVENTS.BET_ACCEPTED]: BetEventPayload;
   [WS_EVENTS.BET_REJECTED]: BetEventPayload;
